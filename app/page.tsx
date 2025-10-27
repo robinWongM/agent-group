@@ -6,6 +6,7 @@ import { useAgentStore } from '@/stores/agent-store';
 import { AgentPanel } from '@/components/agent-panel';
 import { AgentConfigDialog } from '@/components/agent-config-dialog';
 import { Button } from '@/components/ui/button';
+import { AlarmClock, Plus } from 'lucide-react';
 
 export default function Home() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -14,7 +15,9 @@ export default function Home() {
   // Get state and actions from Zustand store
   const agents = useAgentStore((state) => state.agents);
   const mounted = useAgentStore((state) => state.mounted);
+  const autoWakeupEnabled = useAgentStore((state) => state.autoWakeupEnabled);
   const setMounted = useAgentStore((state) => state.setMounted);
+  const setAutoWakeupEnabled = useAgentStore((state) => state.setAutoWakeupEnabled);
   const initializeDefaultAgent = useAgentStore((state) => state.initializeDefaultAgent);
   const addAgent = useAgentStore((state) => state.addAgent);
   const deleteAgent = useAgentStore((state) => state.deleteAgent);
@@ -51,8 +54,18 @@ export default function Home() {
       <header className="border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
         <div className="flex items-center justify-between p-4">
           <h1 className="text-2xl font-bold">Agent Group Chat</h1>
-          <div className="flex gap-2">
-            <Button onClick={addAgent}>+ Add Agent</Button>
+          <div className="flex gap-2 items-center">
+            <Button onClick={addAgent} variant="outline">
+              <Plus className="h-4 w-4" /> Add Agent
+            </Button>
+            <Button 
+              onClick={() => setAutoWakeupEnabled(!autoWakeupEnabled)} 
+              variant={autoWakeupEnabled ? "default" : "outline"}
+              title={autoWakeupEnabled ? "Auto-wakeup enabled" : "Auto-wakeup disabled"}
+            >
+              <AlarmClock className="h-4 w-4" />
+              {autoWakeupEnabled ? 'Auto-Wakeup: ON' : 'Auto-Wakeup: OFF'}
+            </Button>
             <Button onClick={resetAllAgents} variant="destructive">
               Reset All
             </Button>
@@ -62,7 +75,7 @@ export default function Home() {
 
       {/* Agent Panels */}
       <main className="flex-1 overflow-hidden">
-        <div className="flex h-full gap-4 p-4 overflow-x-auto">
+        <div className="flex h-full overflow-x-auto gap-px bg-background">
           {agents.map((agent) => (
             <div
               key={agent.id}

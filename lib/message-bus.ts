@@ -1,82 +1,146 @@
-import { Agent } from "./types";
+// Message queue entry
+interface QueuedMessage {
+  senderId: string;
+  senderName: string;
+  message: string;
+  timestamp: number;
+  recipientNames: string[]; // List of all recipients (like CC in email)
+}
 
-// Event bus for inter-agent messaging
-type MessageHandler = (message: string, senderAgent: Agent) => void;
-type QueuedMessage = { agentId: string; message: string; senderAgent: Agent };
+// Pending receiver (waiting for messages)
+interface PendingReceiver {
+  resolve: (messages: QueuedMessage[]) => void;
+  reject: (error: Error) => void;
+}
 
 class MessageBus {
-  private listeners = new Map<string, MessageHandler>();
   private messageQueues = new Map<string, QueuedMessage[]>();
-  private processingAgents = new Set<string>();
+  private pendingReceivers = new Map<string, PendingReceiver>();
 
-  subscribe(agentId: string, handler: MessageHandler) {
-    this.listeners.set(agentId, handler);
-    // Process any queued messages for this agent
-    this.processQueue(agentId);
-  }
-
-  unsubscribe(agentId: string) {
-    this.listeners.delete(agentId);
-  }
-
-  sendMessage(agentId: string, message: string, senderAgent: Agent) {
-    const handler = this.listeners.get(agentId);
-    
-    if (!handler) {
-      throw new Error(`Agent ${agentId} is not ready to receive messages`);
+  /**
+   * Send a message to an agent's queue
+   */
+  sendMessage(targetAgentId: string, senderId: string, senderName: string, message: string, recipientNames: string[]) {
+    // Initialize queue if needed
+    if (!this.messageQueues.has(targetAgentId)) {
+      this.messageQueues.set(targetAgentId, []);
     }
 
-    // Add to queue
-    if (!this.messageQueues.has(agentId)) {
-      this.messageQueues.set(agentId, []);
-    }
-    
-    this.messageQueues.get(agentId)!.push({ agentId, message, senderAgent });
-    
-    // Process queue if not already processing
-    if (!this.processingAgents.has(agentId)) {
-      this.processQueue(agentId);
+    // Add message to queue
+    const queuedMessage: QueuedMessage = {
+      senderId,
+      senderName,
+      message,
+      timestamp: Date.now(),
+      recipientNames,
+    };
+    this.messageQueues.get(targetAgentId)!.push(queuedMessage);
+
+    // If there's a pending receiver, resolve it immediately
+    const pendingReceiver = this.pendingReceivers.get(targetAgentId);
+    if (pendingReceiver) {
+      const messages = this.messageQueues.get(targetAgentId)!;
+      this.messageQueues.set(targetAgentId, []); // Clear queue
+      this.pendingReceivers.delete(targetAgentId);
+      pendingReceiver.resolve(messages);
     }
   }
 
-  markAgentBusy(agentId: string) {
-    this.processingAgents.add(agentId);
-  }
-
-  markAgentIdle(agentId: string) {
-    this.processingAgents.delete(agentId);
-    // Process next message in queue if any
-    this.processQueue(agentId);
-  }
-
-  private processQueue(agentId: string) {
-    // Don't process if agent is busy
-    if (this.processingAgents.has(agentId)) {
-      return;
-    }
-
+  /**
+   * Wait for messages. Returns a promise that resolves when messages are available.
+   * If messages already exist in queue, resolves immediately.
+   * Otherwise, waits for new messages with optional timeout.
+   * @param agentId The agent ID
+   * @param timeoutMs Timeout in milliseconds. If 0 or undefined, waits indefinitely.
+   */
+  waitForMessages(agentId: string, timeoutMs?: number): Promise<QueuedMessage[]> {
+    // If there are already messages in the queue, return them immediately
     const queue = this.messageQueues.get(agentId);
-    const handler = this.listeners.get(agentId);
-    
-    if (!queue || queue.length === 0 || !handler) {
-      return;
+    if (queue && queue.length > 0) {
+      const messages = [...queue];
+      this.messageQueues.set(agentId, []); // Clear queue
+      return Promise.resolve(messages);
     }
 
-    // Get next message
-    const nextMessage = queue.shift();
-    if (nextMessage) {
-      this.processingAgents.add(agentId);
-      handler(nextMessage.message, nextMessage.senderAgent);
+    // Otherwise, create a pending receiver that will be resolved when messages arrive
+    return new Promise((resolve, reject) => {
+      // If there's already a pending receiver, reject it (only one receiver at a time)
+      const existingReceiver = this.pendingReceivers.get(agentId);
+      if (existingReceiver) {
+        existingReceiver.reject(new Error('Another receive operation is already in progress'));
+      }
+
+      this.pendingReceivers.set(agentId, { resolve, reject });
+
+      // Set up timeout if specified
+      if (timeoutMs && timeoutMs > 0) {
+        const timeoutId = setTimeout(() => {
+          const pendingReceiver = this.pendingReceivers.get(agentId);
+          if (pendingReceiver) {
+            this.pendingReceivers.delete(agentId);
+            // Resolve with empty array on timeout
+            resolve([]);
+          }
+        }, timeoutMs);
+
+        // Store timeout ID so we can clear it if messages arrive
+        const originalResolve = resolve;
+        const originalReject = reject;
+        
+        this.pendingReceivers.set(agentId, {
+          resolve: (messages: QueuedMessage[]) => {
+            clearTimeout(timeoutId);
+            originalResolve(messages);
+          },
+          reject: (error: Error) => {
+            clearTimeout(timeoutId);
+            originalReject(error);
+          },
+        });
+      }
+    });
+  }
+
+  /**
+   * Cancel a pending receive operation
+   */
+  cancelWaitForMessages(agentId: string) {
+    const pendingReceiver = this.pendingReceivers.get(agentId);
+    if (pendingReceiver) {
+      pendingReceiver.reject(new Error('Receive operation cancelled'));
+      this.pendingReceivers.delete(agentId);
     }
   }
 
+  /**
+   * Get current queue length for an agent
+   */
   getQueueLength(agentId: string): number {
     return this.messageQueues.get(agentId)?.length || 0;
   }
 
+  /**
+   * Get count of messages from a specific sender in an agent's queue
+   */
+  getQueueLengthFromSender(agentId: string, senderId: string): number {
+    const queue = this.messageQueues.get(agentId);
+    if (!queue) return 0;
+    return queue.filter(msg => msg.senderId === senderId).length;
+  }
+
+  /**
+   * Clear an agent's message queue
+   */
   clearQueue(agentId: string) {
     this.messageQueues.delete(agentId);
-    this.processingAgents.delete(agentId);
+    this.cancelWaitForMessages(agentId);
+  }
+
+  /**
+   * Check if an agent has a pending receive operation
+   */
+  hasPendingReceiver(agentId: string): boolean {
+    return this.pendingReceivers.has(agentId);
   }
 }
 

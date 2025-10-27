@@ -4,14 +4,26 @@ import { z } from 'zod';
 // Tools available to all agents (client-side execution)
 export const commonTools = {
   list_agents: tool({
-    description: 'Get a list of all agents in the group chat with their IDs, names, and system prompts',
+    description: 'Get a list of all agents in the group chat with their names and system prompts',
     inputSchema: z.object({}),
   }),
-  send_message_to_agent: tool({
-    description: 'Send a message to one or more agents. The agents will receive the message and respond automatically.',
+  send_message_to_all_agents: tool({
+    description: 'Send a message to ALL agents in the group chat (except yourself). Use this when you want to broadcast a message to everyone. This tool may fail if you have unresolved pending messages from main agents.',
     inputSchema: z.object({
-      agentIds: z.array(z.string()).describe('Array of agent IDs to send the message to. Can contain one or multiple agent IDs.'),
+      message: z.string().describe('The message content to send to all agents'),
+    }),
+  }),
+  send_message_to_agent: tool({
+    description: 'Send a message to one or more specific agents. The agents will receive the message in their message queue. This tool may fail if you have unresolved pending messages from main agents.',
+    inputSchema: z.object({
+      agentNames: z.array(z.string()).describe('Array of agent names to send the message to. Can contain one or multiple agent names.'),
       message: z.string().describe('The message content to send'),
+    }),
+  }),
+  poll_messages_from_agent: tool({
+    description: 'Poll for messages from other agents. This tool will wait until there are messages in your queue, then return all pending messages. The messages are cleared from the queue after being polled. If no messages arrive within the timeout period, returns an empty result.',
+    inputSchema: z.object({
+      timeoutSeconds: z.number().optional().describe('Maximum time to wait for messages in seconds. Defaults to 30 seconds.'),
     }),
   }),
 };

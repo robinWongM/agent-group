@@ -1,4 +1,4 @@
-import type { UIMessage } from "ai";
+import type { UIMessage, ToolUIPart } from "ai";
 
 export interface Agent {
   id: string;
@@ -12,3 +12,173 @@ export interface AgentConfig {
   name: string;
   systemPrompt: string;
 }
+
+// ============================================================================
+// Tool Input Types
+// ============================================================================
+
+export interface CreateSubAgentInput {
+  name: string;
+  systemPrompt: string;
+}
+
+export interface DeleteSubAgentInput {
+  agentId: string;
+}
+
+export interface ListAgentsInput {}
+
+export interface SendMessageToAgentInput {
+  agentNames: string[];
+  message: string;
+}
+
+export interface SendMessageToAllAgentsInput {
+  message: string;
+}
+
+export interface PollMessagesInput {
+  timeoutSeconds?: number;
+}
+
+// ============================================================================
+// Tool Output Types
+// ============================================================================
+
+export interface CreateSubAgentOutput {
+  success: boolean;
+  agentId: string;
+  message: string;
+}
+
+export interface DeleteSubAgentOutput {
+  success: boolean;
+  message: string;
+}
+
+export interface ListAgentsOutput {
+  agents: Array<{
+    id: string;
+    name: string;
+    systemPrompt: string;
+  }>;
+}
+
+export interface SendMessageOutput {
+  success: boolean;
+  message: string;
+}
+
+export interface ReceivedMessage {
+  from: string;
+  to: string[];
+  content: string;
+  timestamp: number;
+}
+
+export interface PollMessagesOutput {
+  success: boolean;
+  messageCount: number;
+  messages: ReceivedMessage[];
+  timedOut: boolean;
+  message?: string;
+}
+
+// ============================================================================
+// Tool Message Part Types
+// ============================================================================
+
+export interface CreateSubAgentToolPart {
+  type: 'tool-create_sub_agent';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: CreateSubAgentInput;
+  output?: CreateSubAgentOutput;
+}
+
+export interface DeleteSubAgentToolPart {
+  type: 'tool-delete_sub_agent';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: DeleteSubAgentInput;
+  output?: DeleteSubAgentOutput;
+}
+
+export interface ListAgentsToolPart {
+  type: 'tool-list_agents';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: ListAgentsInput;
+  output?: ListAgentsOutput;
+}
+
+export interface SendMessageToAgentToolPart {
+  type: 'tool-send_message_to_agent';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: SendMessageToAgentInput;
+  output?: SendMessageOutput;
+}
+
+export interface SendMessageToAllAgentsToolPart {
+  type: 'tool-send_message_to_all_agents';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: SendMessageToAllAgentsInput;
+  output?: SendMessageOutput;
+}
+
+export interface PollMessagesToolPart {
+  type: 'tool-poll_messages_from_agent';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: PollMessagesInput;
+  output?: PollMessagesOutput;
+}
+
+export type ToolMessagePart =
+  | CreateSubAgentToolPart
+  | DeleteSubAgentToolPart
+  | ListAgentsToolPart
+  | SendMessageToAgentToolPart
+  | SendMessageToAllAgentsToolPart
+  | PollMessagesToolPart;
+
+// ============================================================================
+// Extended Message Types
+// ============================================================================
+
+export interface TextMessagePart {
+  type: 'text';
+  text: string;
+}
+
+export type ExtendedMessagePart = TextMessagePart | ToolMessagePart;
+
+export interface ExtendedUIMessage extends Omit<UIMessage, 'parts'> {
+  parts: ExtendedMessagePart[];
+}
+
+// ============================================================================
+// Tool Result Handler Type
+// ============================================================================
+
+export interface ToolResultSuccess {
+  tool: string;
+  toolCallId: string;
+  output: unknown;
+  state?: never;
+  errorText?: never;
+}
+
+export interface ToolResultError {
+  tool: string;
+  toolCallId: string;
+  state: 'output-error';
+  errorText: string;
+  output?: never;
+}
+
+export type ToolResult = ToolResultSuccess | ToolResultError;
+
+export type AddToolResult = (result: ToolResult) => void;

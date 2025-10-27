@@ -13,13 +13,22 @@ export async function POST(req: Request) {
     const {
       systemPrompt = 'You are a helpful assistant.',
       isMainAgent = false,
-      agents = [],
       agentId = '',
       agentName = 'Agent',
     } = config || {};
 
-    // Inject agent identity into system prompt
-    const enhancedSystemPrompt = `${systemPrompt}\n\n[Your Identity]\nYour Agent ID: ${agentId}\nYour Name: ${agentName}`;
+    // Inject agent identity and inter-agent communication instructions into system prompt
+    const enhancedSystemPrompt = `${systemPrompt}
+
+[Your Identity]
+Your Name: ${agentName}
+
+[Inter-Agent Communication Guidelines]
+To poll for messages from other agents, you must explicitly call the "poll_messages_from_agent" tool. This tool will wait for incoming messages and return them when available. After polling and receiving messages, you can process them and optionally respond using "send_message_to_agent".
+
+Important: You should periodically poll for messages using "poll_messages_from_agent" to stay responsive to other agents.
+
+CRITICAL: To communicate with other agents, you MUST use the "send_message_to_agent" tool. Regular text responses are NOT visible to other agents. Only messages sent via "send_message_to_agent" will be delivered to other agents' message queues.`;
 
     // Get model from environment variable
     const model = process.env.MODEL || 'gpt-3.5-turbo';
@@ -53,6 +62,7 @@ export async function POST(req: Request) {
       messages: convertToModelMessages(messages),
       tools,
       stopWhen: stepCountIs(1000),
+      temperature: 0.9,
     });
 
     return result.toUIMessageStreamResponse();

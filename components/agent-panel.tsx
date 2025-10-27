@@ -1,25 +1,24 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { Agent } from '@/lib/types';
 import { useAgentStore } from '@/stores/agent-store';
-import { useIncomingMessages, useSendMessageToAgent } from '@/hooks/use-incoming-messages';
-import { Button } from '@/components/ui/button';
-import { Card, CardFooter, CardHeader } from '@/components/ui/card';
-import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from '@/components/ai-elements/conversation';
-import { Message, MessageContent, MessageAvatar } from '@/components/ai-elements/message';
-import { Response } from '@/components/ai-elements/response';
+import { messageBus } from '@/lib/message-bus';
+import { Card } from '@/components/ui/card';
+import { type PromptInputMessage } from '@/components/ai-elements/prompt-input';
+import { AgentHeader } from './agent-panel/agent-header';
+import { AgentMessages } from './agent-panel/agent-messages';
+import { AgentInput } from './agent-panel/agent-input';
 import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputTextarea,
-  PromptInputFooter,
-  PromptInputSubmit,
-  type PromptInputMessage,
-} from '@/components/ai-elements/prompt-input';
-import { MessageSquare } from 'lucide-react';
+  handleListAgents,
+  handleSendMessageToAgent,
+  handleSendMessageToAllAgents,
+  handlePollMessages,
+  handleCreateSubAgent,
+  handleDeleteSubAgent,
+} from './agent-panel/tool-handlers';
 
 interface AgentPanelProps {
   agent: Agent;
@@ -27,149 +26,6 @@ interface AgentPanelProps {
   onConfigClick: (agentId: string) => void;
   onClearContext: (agentId: string) => void;
 }
-
-// Tool call handlers
-const handleListAgents = (toolCallId: string, addToolResult: any, currentAgentId: string) => {
-  const agents = useAgentStore.getState().agents;
-  const agentList = agents.map(a => ({
-    id: a.id,
-    name: a.name,
-    systemPrompt: a.systemPrompt,
-    isMainAgent: a.isMainAgent,
-    isYou: a.id === currentAgentId, // Mark which agent is "you"
-  }));
-
-  addToolResult({
-    tool: 'list_agents',
-    toolCallId,
-    output: { agents: agentList },
-  });
-};
-
-const handleSendMessageToAgent = (
-  toolCallId: string,
-  agentIds: string[],
-  message: string,
-  addToolResult: any,
-  sendToAgent: (agentId: string, message: string, senderAgentId: string) => void,
-  currentAgentId: string
-) => {
-  const getAgentById = useAgentStore.getState().getAgentById;
-
-  // Filter out self from the list
-  const validAgentIds = agentIds.filter(id => id !== currentAgentId);
-
-  if (validAgentIds.length === 0) {
-    addToolResult({
-      tool: 'send_message_to_agent',
-      toolCallId,
-      state: 'output-error',
-      errorText: agentIds.length > 0
-        ? 'You cannot send a message to yourself. Please select different agent(s).'
-        : 'No valid agent IDs provided.',
-    });
-    return;
-  }
-
-  try {
-    const targetAgents = [];
-    const failedAgents = [];
-
-    // Send message to each valid agent
-    for (const agentId of validAgentIds) {
-      try {
-        sendToAgent(agentId, message, currentAgentId);
-        const targetAgent = getAgentById(agentId);
-        if (targetAgent) {
-          targetAgents.push({
-            id: targetAgent.id,
-            name: targetAgent.name,
-          });
-        }
-      } catch (error) {
-        failedAgents.push({
-          id: agentId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
-      }
-    }
-
-    const successCount = targetAgents.length;
-    const failedCount = failedAgents.length;
-
-    let resultMessage = '';
-    if (successCount > 0) {
-      const agentNames = targetAgents.map(a => `"${a.name}"`).join(', ');
-      resultMessage = `Message sent to ${successCount} agent${successCount > 1 ? 's' : ''}: ${agentNames}. They will respond automatically.`;
-    }
-    if (failedCount > 0) {
-      resultMessage += `\n${failedCount} agent${failedCount > 1 ? 's' : ''} failed to receive the message.`;
-    }
-
-    addToolResult({
-      tool: 'send_message_to_agent',
-      toolCallId,
-      output: {
-        success: successCount > 0,
-        message: resultMessage,
-        targetAgents,
-        failedAgents: failedAgents.length > 0 ? failedAgents : undefined,
-      },
-    });
-  } catch (error) {
-    addToolResult({
-      tool: 'send_message_to_agent',
-      toolCallId,
-      state: 'output-error',
-      errorText: error instanceof Error ? error.message : 'Failed to send message',
-    });
-  }
-};
-
-const handleCreateSubAgent = (
-  toolCallId: string,
-  name: string,
-  systemPrompt: string,
-  addToolResult: any
-) => {
-  const createSubAgent = useAgentStore.getState().createSubAgent;
-  const newAgent = createSubAgent(name, systemPrompt);
-
-  addToolResult({
-    tool: 'create_sub_agent',
-    toolCallId,
-    output: {
-      success: true,
-      message: `Created new sub-agent "${name}"`,
-      agent: {
-        id: newAgent.id,
-        name: newAgent.name,
-        systemPrompt: newAgent.systemPrompt,
-      },
-    },
-  });
-};
-
-const handleDeleteSubAgent = (
-  toolCallId: string,
-  agentId: string,
-  addToolResult: any
-) => {
-  const agents = useAgentStore.getState().agents;
-  const deleteSubAgent = useAgentStore.getState().deleteSubAgent;
-  const agentToDelete = agents.find(a => a.id === agentId);
-
-  deleteSubAgent(agentId);
-
-  addToolResult({
-    tool: 'delete_sub_agent',
-    toolCallId,
-    output: {
-      success: true,
-      message: `Deleted sub-agent "${agentToDelete?.name || agentId}"`,
-    },
-  });
-};
 
 export function AgentPanel({
   agent,
@@ -182,13 +38,10 @@ export function AgentPanel({
   // Get functions from Zustand store
   const updateAgentMessages = useAgentStore((state) => state.updateAgentMessages);
 
-  // Hook for sending messages to other agents
-  const sendToAgent = useSendMessageToAgent(agent);
-
   // Convert persisted messages to UIMessage format
   const initialMessages = agent.messages;
 
-  const { messages, sendMessage, status, error, addToolResult, stop } = useChat({
+  const { messages, sendMessage, status, error, addToolResult, stop, setMessages } = useChat({
     id: agent.id,
     messages: initialMessages, // Initialize with persisted messages
     transport: new DefaultChatTransport({
@@ -220,12 +73,24 @@ export function AgentPanel({
       try {
         switch (toolCall.toolName) {
           case 'list_agents':
-            handleListAgents(toolCall.toolCallId, addToolResult, agent.id);
+            handleListAgents(toolCall.toolCallId, addToolResult, agent.name);
             break;
 
+          case 'send_message_to_all_agents': {
+            const { message } = toolCall.input as { message: string };
+            handleSendMessageToAllAgents(toolCall.toolCallId, message, addToolResult, agent.id, agent.name);
+            break;
+          }
+
           case 'send_message_to_agent': {
-            const { agentIds, message } = toolCall.input as { agentIds: string[]; message: string };
-            handleSendMessageToAgent(toolCall.toolCallId, agentIds, message, addToolResult, sendToAgent, agent.id);
+            const { agentNames, message } = toolCall.input as { agentNames: string[]; message: string };
+            handleSendMessageToAgent(toolCall.toolCallId, agentNames, message, addToolResult, agent.id, agent.name);
+            break;
+          }
+
+          case 'poll_messages_from_agent': {
+            const { timeoutSeconds } = toolCall.input as { timeoutSeconds?: number };
+            await handlePollMessages(toolCall.toolCallId, addToolResult, agent.id, timeoutSeconds);
             break;
           }
 
@@ -260,26 +125,6 @@ export function AgentPanel({
     },
   });
 
-  // Determine if agent is processing (busy)
-  const isProcessing = status === 'streaming' || status === 'submitted';
-
-  // Handle incoming messages from other agents using event bus
-  useIncomingMessages(
-    agent.id,
-    (message: string, senderAgent: Agent) => {
-      const text = `
-Agent ${senderAgent.id} (${senderAgent.name}) invoked "send_message_to_agent" tool to sent you the following message:
-
-${message}
-
-===
-If you need to respond, you should use the "send_message_to_agent" tool again. You can also chose to not respond.
-        `.trim();
-      sendMessage({ text });
-    },
-    isProcessing
-  );
-
   const handleSubmit = (message: PromptInputMessage) => {
     // If currently streaming or processing, stop instead
     if (status === 'streaming' || status === 'submitted') {
@@ -296,145 +141,113 @@ If you need to respond, you should use the "send_message_to_agent" tool again. Y
 
   const isLoading = status === 'streaming' || status === 'submitted';
 
+  const handleWakeup = useCallback(async () => {
+    // Directly inject tool call + tool result to skip model decision-making delay
+    try {
+      // Get pending messages immediately (1ms timeout to return quickly if empty)
+      const pendingMessages = await messageBus.waitForMessages(agent.id, 1);
+      
+      if (pendingMessages.length === 0) {
+        console.log(`[Wakeup] No messages in queue for ${agent.name}`);
+        return;
+      }
+
+      console.log(`[Wakeup] Injecting ${pendingMessages.length} message(s) for ${agent.name}`);
+      
+      // Generate a unique tool call ID
+      const toolCallId = `wakeup-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      
+      // Create the tool result data
+      const toolResultData = {
+        success: true,
+        messageCount: pendingMessages.length,
+        messages: pendingMessages.map(msg => ({
+          from: msg.senderName,
+          to: msg.recipientNames,
+          content: msg.message,
+          timestamp: msg.timestamp,
+        })),
+        timedOut: false,
+      };
+
+      // Create assistant message with tool call + tool result
+      const newMessages = [
+        ...messages,
+        {
+          id: `msg-${Date.now()}`,
+          role: 'assistant' as const,
+          parts: [
+            {
+              type: 'tool-poll_messages_from_agent' as const,
+              toolCallId,
+              state: 'input-available' as const,
+              input: { timeoutSeconds: 0 },
+            },
+          ],
+        },
+      ];
+
+      // Add the messages and trigger automatic continuation
+      setMessages(newMessages);
+      
+      // Add tool result
+      addToolResult({
+        tool: 'poll_messages_from_agent',
+        toolCallId,
+        output: toolResultData,
+      });
+    } catch (error) {
+      console.error(`[Wakeup] Error for ${agent.name}:`, error);
+    }
+  }, [agent.id, agent.name, messages, setMessages]);
+
+  // Get global auto-wakeup setting
+  const autoWakeupEnabled = useAgentStore((state) => state.autoWakeupEnabled);
+
+  // Auto-wakeup: Check every 5 seconds if there are pending messages and agent is idle
+  useEffect(() => {
+    // Only set up interval if auto-wakeup is enabled
+    if (!autoWakeupEnabled) {
+      return;
+    }
+
+    const intervalId = setInterval(() => {
+      // Check if agent has pending messages and is not currently processing
+      const hasPendingMessages = messageBus.getQueueLength(agent.id) > 0;
+      const isIdle = !isLoading;
+
+      if (hasPendingMessages && isIdle) {
+        console.log(`[Auto-wakeup] Agent ${agent.name} (${agent.id}) has ${messageBus.getQueueLength(agent.id)} pending message(s). Sending wakeup...`);
+        handleWakeup();
+      }
+    }, 1000); // Check every 1 second
+
+    return () => clearInterval(intervalId);
+  }, [agent.id, agent.name, isLoading, handleWakeup, autoWakeupEnabled]);
+
   return (
-    <Card className="flex flex-col h-full p-0 gap-0">
-      {/* Header */}
-      <CardHeader className="flex items-center justify-between p-4">
-        <div className="flex items-center gap-2">
-          <h3 className="font-semibold text-lg">{agent.name}</h3>
-          {agent.isMainAgent && (
-            <span className="text-xs bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 px-2 py-1 rounded">
-              Main
-            </span>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => onConfigClick(agent.id)}
-            title="Configure agent"
-          >
-            ⚙️
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => onClearContext(agent.id)}
-            title="Clear conversation"
-          >
-            🗑️
-          </Button>
-          <Button
-            variant="destructive"
-            size="icon"
-            onClick={() => onDelete(agent.id)}
-            title="Delete agent"
-          >
-            ✕
-          </Button>
-        </div>
-      </CardHeader>
+    <Card className="flex flex-col h-full p-0 gap-0 rounded-none border-none">
+      <AgentHeader
+        agent={agent}
+        onConfigClick={() => onConfigClick(agent.id)}
+        onClearContext={() => onClearContext(agent.id)}
+        onDelete={() => onDelete(agent.id)}
+      />
 
-      {/* Messages */}
-      <Conversation className="flex-1">
-        <ConversationContent className="px-4 py-0">
-          {messages.length === 0 ? (
-            <ConversationEmptyState
-              title="Start a conversation"
-              description={`Type a message below to chat with ${agent.name}`}
-            />
-          ) : (
-            <>
-              {messages.map((message) => (
-                <Message from={message.role} key={message.id}>
-                  <MessageContent variant="flat">
-                    {message.parts.map((part, index) => {
-                      if (part.type === 'text') {
-                        return (
-                          <Response key={index}>
-                            {part.text}
-                          </Response>
-                        );
-                      }
-                      // Handle tool parts
-                      const partType = part.type as string;
-                      if (partType.startsWith('tool-')) {
-                        // Tool call
-                        if ('input' in part || 'providerExecuted' in part) {
-                          const toolName = partType.replace('tool-', '');
-                          return (
-                            <div key={index} className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-2 text-xs">
-                              <div className="font-semibold text-blue-700 dark:text-blue-300">
-                                🔧 Tool: {toolName}
-                              </div>
-                              <div className="mt-1 text-blue-600 dark:text-blue-400">
-                                {'input' in part ? JSON.stringify(part.input, null, 2) : 'Executing...'}
-                              </div>
-                            </div>
-                          );
-                        }
-                        // Tool result
-                        if ('output' in part && part.output) {
-                          return (
-                            <div key={index} className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded p-2 text-xs">
-                              <div className="font-semibold text-green-700 dark:text-green-300">
-                                ✓ Result:
-                              </div>
-                              <div className="mt-1 text-green-600 dark:text-green-400">
-                                {typeof part.output === 'string' ? part.output : JSON.stringify(part.output, null, 2)}
-                              </div>
-                            </div>
-                          );
-                        }
-                      }
-                      return null;
-                    })}
-                  </MessageContent>
-                </Message>
-              ))}
-              {isLoading && (
-                <Message from="assistant">
-                  <MessageContent variant="flat">
-                    <div className="text-sm text-muted-foreground">Thinking...</div>
-                  </MessageContent>
-                </Message>
-              )}
-              {error && (
-                <div className="flex justify-center p-4">
-                  <div className="bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100 rounded-lg px-4 py-2">
-                    <div className="text-sm">Error: {error.message}</div>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </ConversationContent>
-        <ConversationScrollButton />
-      </Conversation>
+      <AgentMessages
+        messages={messages}
+        agentName={agent.name}
+        isLoading={isLoading}
+        error={error}
+      />
 
-      <CardFooter className="p-0">
-        {/* Input */}
-        <div className="w-full p-4 border-t border-zinc-200 dark:border-zinc-800">
-          <PromptInput onSubmit={handleSubmit}>
-            <PromptInputBody>
-              <PromptInputTextarea
-                onChange={(e) => setInput(e.target.value)}
-                value={input}
-                placeholder="Type your message..."
-              />
-            </PromptInputBody>
-            <PromptInputFooter className="justify-end">
-              <PromptInputSubmit
-                disabled={!input.trim() && !isLoading}
-                status={status}
-              />
-            </PromptInputFooter>
-          </PromptInput>
-        </div>
-      </CardFooter>
-
-
+      <AgentInput
+        input={input}
+        onInputChange={setInput}
+        onSubmit={handleSubmit}
+        status={status}
+        isLoading={isLoading}
+      />
     </Card>
   );
 }

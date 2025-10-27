@@ -7,9 +7,11 @@ import type { UIMessage } from 'ai';
 interface AgentStore {
   agents: Agent[];
   mounted: boolean;
+  autoWakeupEnabled: boolean;
   
   // Actions
   setMounted: (mounted: boolean) => void;
+  setAutoWakeupEnabled: (enabled: boolean) => void;
   initializeDefaultAgent: () => void;
   addAgent: () => void;
   deleteAgent: (agentId: string) => void;
@@ -25,18 +27,21 @@ interface AgentStore {
 const createDefaultMainAgent = (): Agent => ({
   id: generateShortId(),
   name: 'Main Agent',
-  systemPrompt: 'You are the main agent coordinator. You can create sub-agents, delete them, list all agents, and send messages to other agents using your tools.',
+  systemPrompt: `You are the main agent coordinator. You can create sub-agents, delete them, list all agents, and communicate with other agents using your tools.`,
   messages: [],
   isMainAgent: true,
 });
 
 export const useAgentStore = create<AgentStore>()(
-  persist(
-    (set, get) => ({
-      agents: [],
-      mounted: false,
+      persist(
+        (set, get) => ({
+          agents: [],
+          mounted: false,
+          autoWakeupEnabled: true, // Default to enabled
 
-      setMounted: (mounted: boolean) => set({ mounted }),
+          setMounted: (mounted: boolean) => set({ mounted }),
+
+          setAutoWakeupEnabled: (enabled: boolean) => set({ autoWakeupEnabled: enabled }),
 
       initializeDefaultAgent: () => {
         const { agents } = get();
@@ -50,7 +55,7 @@ export const useAgentStore = create<AgentStore>()(
         const newAgent: Agent = {
           id: generateShortId(),
           name: `Sub Agent ${agents.length}`,
-          systemPrompt: 'You are a helpful sub-agent. You can list all agents and send messages to other agents using your tools.',
+          systemPrompt: `You are a helpful sub-agent. You can list all agents and communicate with other agents using your tools.`,
           messages: [],
           isMainAgent: false,
         };
@@ -137,11 +142,14 @@ export const useAgentStore = create<AgentStore>()(
         const { agents } = get();
         return agents.find(a => a.id === agentId);
       },
-    }),
-    {
-      name: 'agent-group-storage',
-      partialize: (state) => ({ agents: state.agents }),
-    }
-  )
-);
+        }),
+        {
+          name: 'agent-group-storage',
+          partialize: (state) => ({ 
+            agents: state.agents,
+            autoWakeupEnabled: state.autoWakeupEnabled,
+          }),
+        }
+      )
+    );
 
