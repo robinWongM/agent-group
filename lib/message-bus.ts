@@ -113,6 +113,23 @@ class MessageBus {
   }
 
   /**
+   * Get and remove all current messages from the queue immediately (synchronous).
+   * Does not wait for future messages. Returns empty array if queue is empty.
+   * @param agentId The agent ID
+   * @returns Array of queued messages (may be empty)
+   */
+  getMessages(agentId: string): QueuedMessage[] {
+    const queue = this.messageQueues.get(agentId);
+    if (!queue || queue.length === 0) {
+      return [];
+    }
+    
+    const messages = [...queue];
+    this.messageQueues.set(agentId, []); // Clear queue
+    return messages;
+  }
+
+  /**
    * Get current queue length for an agent
    */
   getQueueLength(agentId: string): number {

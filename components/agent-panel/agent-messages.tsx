@@ -5,18 +5,17 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { ToolDisplay } from './tool-display';
+import type { ToolMessagePart } from '@/lib/types';
 
 interface AgentMessagesProps {
   messages: UIMessage[];
   agentName: string;
-  isLoading: boolean;
   error: Error | null | undefined;
 }
 
 export function AgentMessages({
   messages,
   agentName,
-  isLoading,
   error,
 }: AgentMessagesProps) {
   return (
@@ -40,6 +39,15 @@ export function AgentMessages({
                         </Response>
                       );
                     }
+
+                    if (part.type === 'reasoning') {
+                      return (
+                        <Response key={index}>
+                          {part.text}
+                        </Response>
+                      );
+                    }
+
                     // Handle tool parts
                     const partType = part.type as string;
                     if (partType.startsWith('tool-')) {
@@ -66,12 +74,14 @@ export function AgentMessages({
                         state: 'state' in part ? part.state : undefined,
                       };
 
+                      const typedPart = toolPart as ToolMessagePart;
                       return (
                         <div key={index} className="py-1">
-                          <ToolDisplay {...toolPart as any} />
+                          <ToolDisplay {...typedPart} />
                         </div>
                       );
                     }
+
                     return null;
                   })}
                 </MessageContent>
@@ -91,4 +101,3 @@ export function AgentMessages({
     </Conversation>
   );
 }
-

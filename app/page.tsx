@@ -5,12 +5,14 @@ import { AgentConfig } from '@/lib/types';
 import { useAgentStore } from '@/stores/agent-store';
 import { AgentPanel } from '@/components/agent-panel';
 import { AgentConfigDialog } from '@/components/agent-config-dialog';
+import { ProviderSettingsDialog } from '@/components/provider-settings-dialog';
 import { Button } from '@/components/ui/button';
-import { AlarmClock, Plus } from 'lucide-react';
+import { AlarmClock, Plus, KeyRound } from 'lucide-react';
 
 export default function Home() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
+  const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   
   // Get state and actions from Zustand store
   const agents = useAgentStore((state) => state.agents);
@@ -55,6 +57,9 @@ export default function Home() {
         <div className="flex items-center justify-between p-4">
           <h1 className="text-2xl font-bold">Agent Group Chat</h1>
           <div className="flex gap-2 items-center">
+            <Button onClick={() => setProviderDialogOpen(true)} variant="outline">
+              <KeyRound className="h-4 w-4" /> Providers
+            </Button>
             <Button onClick={addAgent} variant="outline">
               <Plus className="h-4 w-4" /> Add Agent
             </Button>
@@ -98,6 +103,10 @@ export default function Home() {
         onOpenChange={setConfigDialogOpen}
         agent={selectedAgent}
         onSave={saveAgentConfig}
+      />
+      <ProviderSettingsDialog
+        open={providerDialogOpen}
+        onOpenChange={setProviderDialogOpen}
       />
     </div>
   );

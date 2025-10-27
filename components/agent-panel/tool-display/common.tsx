@@ -1,12 +1,12 @@
 import { ToolUIPart } from 'ai';
-import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { Loader2, XCircle } from 'lucide-react';
 
 // Helper component for state indicator
 export function StateIndicator({ state }: { state?: ToolUIPart['state'] }) {
   // Running states: input-streaming, input-available
   if (!state || state === 'input-streaming' || state === 'input-available') {
     return (
-      <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
+      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
     );
   }
   
@@ -29,4 +29,3 @@ export function getStateColorClasses(state?: ToolUIPart['state']) {
 
   return 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30';
 }
-

@@ -4,7 +4,6 @@ import type { CreateSubAgentToolPart } from '@/lib/types';
 
 export function CreateSubAgentDisplay(props: CreateSubAgentToolPart) {
   const input = props.input;
-  const output = props.output;
   const state = props.state;
   const agentName = input?.name || '';
   const systemPrompt = input?.systemPrompt || '';
@@ -15,7 +14,7 @@ export function CreateSubAgentDisplay(props: CreateSubAgentToolPart) {
       <div className="flex items-center gap-2 text-xs">
         <StateIndicator state={state} />
         <span className="text-red-600 dark:text-red-400">
-          Failed to create agent "{agentName}"
+          Failed to create agent &quot;{agentName}&quot;
         </span>
       </div>
     );
@@ -46,4 +45,3 @@ export function CreateSubAgentDisplay(props: CreateSubAgentToolPart) {
     </CollapsibleItem>
   );
 }
-

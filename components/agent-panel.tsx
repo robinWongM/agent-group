@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
+import { DefaultChatTransport, generateId, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { Agent } from '@/lib/types';
 import { useAgentStore } from '@/stores/agent-store';
+import { useProviderStore } from '@/stores/provider-store';
+import { useDecryptedApiKey } from '@/hooks/use-decrypted-api-key';
 import { messageBus } from '@/lib/message-bus';
 import { Card } from '@/components/ui/card';
 import { type PromptInputMessage } from '@/components/ai-elements/prompt-input';
@@ -41,20 +43,105 @@ export function AgentPanel({
   // Convert persisted messages to UIMessage format
   const initialMessages = agent.messages;
 
+  const provider = useProviderStore((state) =>
+    agent.providerId ? state.providers.find((item) => item.id === agent.providerId) : undefined
+  );
+  const { apiKey: decryptedApiKey, loading: apiKeyLoading, error: apiKeyError } = useDecryptedApiKey(
+    agent.providerId
+  );
+
+  const providerPayload = useMemo(() => {
+    if (!provider || !agent.modelId || !decryptedApiKey) {
+      return null;
+    }
+
+    const baseUrl = provider.baseUrl?.trim();
+    if (!baseUrl) {
+      return null;
+    }
+
+    return {
+      providerId: provider.id,
+      providerName: provider.name,
+      baseUrl,
+      modelId: agent.modelId,
+      apiKey: decryptedApiKey,
+      sdkPackage: provider.sdkPackage,
+    };
+  }, [provider, agent.modelId, decryptedApiKey]);
+
+  const disabledReason = useMemo(() => {
+    if (!provider) {
+      return 'Select an LLM provider in the agent settings.';
+    }
+
+    if (!agent.modelId) {
+      return 'Select a model for this agent.';
+    }
+
+    const baseUrl = provider.baseUrl?.trim();
+    if (!baseUrl) {
+      return 'Provide a base URL for the selected provider.';
+    }
+
+    if (!provider.encryptedApiKey) {
+      return 'Add an API key for this provider.';
+    }
+
+    if (apiKeyLoading) {
+      return 'Decrypting provider API key...';
+    }
+
+    if (!decryptedApiKey) {
+      return apiKeyError ?? 'Unable to decrypt the provider API key.';
+    }
+
+    return null;
+  }, [provider, agent.modelId, decryptedApiKey, apiKeyLoading, apiKeyError]);
+
+  const configurationErrorMessage = useMemo(() => {
+    if (!disabledReason) return null;
+    if (disabledReason === 'Decrypting provider API key...') {
+      return null;
+    }
+    return disabledReason;
+  }, [disabledReason]);
+
+  const configurationError = useMemo(
+    () => (configurationErrorMessage ? new Error(configurationErrorMessage) : null),
+    [configurationErrorMessage]
+  );
+
+  const transportBody = useMemo(
+    () => ({
+      config: {
+        systemPrompt: agent.systemPrompt,
+        isMainAgent: agent.isMainAgent,
+        agentId: agent.id,
+        agentName: agent.name,
+        provider: providerPayload,
+      },
+    }),
+    [agent.systemPrompt, agent.isMainAgent, agent.id, agent.name, providerPayload]
+  );
+
+  // Store transportBody in a ref so the transport function can read the latest value
+  const transportBodyRef = useRef(transportBody);
+  transportBodyRef.current = transportBody;
+
+  const chatTransport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        body: () => transportBodyRef.current,
+      }),
+    [] // Empty deps - transport instance stays the same, but body function reads current ref value
+  );
+
   const { messages, sendMessage, status, error, addToolResult, stop, setMessages } = useChat({
     id: agent.id,
     messages: initialMessages, // Initialize with persisted messages
-    transport: new DefaultChatTransport({
-      api: '/api/chat',
-      body: {
-        config: {
-          systemPrompt: agent.systemPrompt,
-          isMainAgent: agent.isMainAgent,
-          agentId: agent.id,
-          agentName: agent.name,
-        },
-      },
-    }),
+    transport: chatTransport,
 
     // Automatically submit when all tool results are available
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
@@ -96,7 +183,7 @@ export function AgentPanel({
 
           case 'create_sub_agent': {
             const { name, systemPrompt } = toolCall.input as { name: string; systemPrompt: string };
-            handleCreateSubAgent(toolCall.toolCallId, name, systemPrompt, addToolResult);
+            handleCreateSubAgent(toolCall.toolCallId, name, systemPrompt, addToolResult, agent.id);
             break;
           }
 
@@ -126,6 +213,10 @@ export function AgentPanel({
   });
 
   const handleSubmit = (message: PromptInputMessage) => {
+    if (disabledReason) {
+      return;
+    }
+
     // If currently streaming or processing, stop instead
     if (status === 'streaming' || status === 'submitted') {
       stop();
@@ -141,11 +232,11 @@ export function AgentPanel({
 
   const isLoading = status === 'streaming' || status === 'submitted';
 
-  const handleWakeup = useCallback(async () => {
+  const handleWakeup = useCallback(() => {
     // Directly inject tool call + tool result to skip model decision-making delay
     try {
-      // Get pending messages immediately (1ms timeout to return quickly if empty)
-      const pendingMessages = await messageBus.waitForMessages(agent.id, 1);
+      // Get pending messages immediately (synchronous, no waiting)
+      const pendingMessages = messageBus.getMessages(agent.id);
       
       if (pendingMessages.length === 0) {
         console.log(`[Wakeup] No messages in queue for ${agent.name}`);
@@ -172,9 +263,18 @@ export function AgentPanel({
 
       // Create assistant message with tool call + tool result
       const newMessages = [
-        ...messages,
+        ...(messages.length > 0 ? messages : [{
+          id: generateId(),
+          role: 'user' as const,
+          parts: [
+            {
+              type: 'text' as const,
+              text: 'Wake up!',
+            },
+          ],
+        }]),
         {
-          id: `msg-${Date.now()}`,
+          id: generateId(),
           role: 'assistant' as const,
           parts: [
             {
@@ -199,7 +299,7 @@ export function AgentPanel({
     } catch (error) {
       console.error(`[Wakeup] Error for ${agent.name}:`, error);
     }
-  }, [agent.id, agent.name, messages, setMessages]);
+  }, [agent.id, agent.name, messages, setMessages, addToolResult]);
 
   // Get global auto-wakeup setting
   const autoWakeupEnabled = useAgentStore((state) => state.autoWakeupEnabled);
@@ -237,8 +337,7 @@ export function AgentPanel({
       <AgentMessages
         messages={messages}
         agentName={agent.name}
-        isLoading={isLoading}
-        error={error}
+        error={error ?? configurationError}
       />
 
       <AgentInput
@@ -247,6 +346,7 @@ export function AgentPanel({
         onSubmit={handleSubmit}
         status={status}
         isLoading={isLoading}
+        disabledReason={disabledReason}
       />
     </Card>
   );

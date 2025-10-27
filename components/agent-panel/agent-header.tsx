@@ -20,11 +20,18 @@ export function AgentHeader({
 }: AgentHeaderProps) {
   return (
     <CardHeader className="flex items-center justify-between p-4">
-      <div className="flex items-center gap-2">
-        <h3 className="font-semibold text-lg">{agent.name}</h3>
-        {agent.isMainAgent && (
-          <span className="text-xs bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 px-2 py-1 rounded">
-            Main
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold text-lg">{agent.name}</h3>
+          {agent.isMainAgent && (
+            <span className="text-xs bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 px-2 py-1 rounded">
+              Main
+            </span>
+          )}
+        </div>
+        {agent.modelId && (
+          <span className="text-xs text-muted-foreground">
+            {agent.modelId}
           </span>
         )}
       </div>

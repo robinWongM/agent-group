@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { Agent, AgentConfig } from '@/lib/types';
+import { Agent, AgentConfig, AgentModelSelection } from '@/lib/types';
 import { generateShortId } from '@/lib/utils';
 import type { UIMessage } from 'ai';
+import { useProviderStore } from './provider-store';
 
 interface AgentStore {
   agents: Agent[];
@@ -19,18 +20,74 @@ interface AgentStore {
   updateAgentMessages: (agentId: string, messages: UIMessage[]) => void;
   clearAgentContext: (agentId: string) => void;
   resetAllAgents: () => void;
-  createSubAgent: (name: string, systemPrompt: string) => Agent;
+  createSubAgent: (name: string, systemPrompt: string, modelSelection?: AgentModelSelection | null) => Agent;
   deleteSubAgent: (agentId: string) => void;
   getAgentById: (agentId: string) => Agent | undefined;
 }
 
-const createDefaultMainAgent = (): Agent => ({
-  id: generateShortId(),
-  name: 'Main Agent',
-  systemPrompt: `You are the main agent coordinator. You can create sub-agents, delete them, list all agents, and communicate with other agents using your tools.`,
-  messages: [],
-  isMainAgent: true,
-});
+const resolveDefaultModelSelection = (): AgentModelSelection | null => {
+  const { providers } = useProviderStore.getState();
+  if (!providers.length) {
+    return null;
+  }
+
+  const prioritizedProvider =
+    providers.find(
+      (provider) =>
+        provider.defaultModelId &&
+        provider.models.some((model) => model.modelId === provider.defaultModelId)
+    ) || providers[0];
+
+  const modelId =
+    prioritizedProvider.defaultModelId &&
+    prioritizedProvider.models.some((model) => model.modelId === prioritizedProvider.defaultModelId)
+      ? prioritizedProvider.defaultModelId
+      : prioritizedProvider.models[0]?.modelId;
+
+  if (!modelId) {
+    return null;
+  }
+
+  return {
+    providerId: prioritizedProvider.id,
+    modelId,
+  };
+};
+
+const createAgent = ({
+  name,
+  systemPrompt,
+  isMainAgent,
+  modelSelection,
+}: {
+  name: string;
+  systemPrompt: string;
+  isMainAgent: boolean;
+  modelSelection?: AgentModelSelection | null;
+}): Agent => {
+  return {
+    id: generateShortId(),
+    name,
+    systemPrompt,
+    messages: [],
+    isMainAgent,
+    providerId: modelSelection?.providerId ?? null,
+    modelId: modelSelection?.modelId ?? null,
+    subAgentModelStrategy: 'inherit',
+    subAgentModelPreference: null,
+    subAgentModelPool: [],
+  };
+};
+
+const createDefaultMainAgent = (): Agent => {
+  const defaultSelection = resolveDefaultModelSelection();
+  return createAgent({
+    name: 'Main Agent',
+    systemPrompt: `You are the main agent coordinator. You can create sub-agents, delete them, list all agents, and communicate with other agents using your tools.`,
+    isMainAgent: true,
+    modelSelection: defaultSelection,
+  });
+};
 
 export const useAgentStore = create<AgentStore>()(
       persist(
@@ -52,13 +109,13 @@ export const useAgentStore = create<AgentStore>()(
 
       addAgent: () => {
         const { agents } = get();
-        const newAgent: Agent = {
-          id: generateShortId(),
+        const modelSelection = resolveDefaultModelSelection();
+        const newAgent = createAgent({
           name: `Sub Agent ${agents.length}`,
           systemPrompt: `You are a helpful sub-agent. You can list all agents and communicate with other agents using your tools.`,
-          messages: [],
           isMainAgent: false,
-        };
+          modelSelection,
+        });
         set({ agents: [...agents, newAgent] });
       },
 
@@ -114,15 +171,15 @@ export const useAgentStore = create<AgentStore>()(
         }
       },
 
-      createSubAgent: (name: string, systemPrompt: string) => {
+      createSubAgent: (name: string, systemPrompt: string, modelSelection?: AgentModelSelection | null) => {
         const { agents } = get();
-        const newAgent: Agent = {
-          id: generateShortId(),
+        const selection = modelSelection ?? resolveDefaultModelSelection();
+        const newAgent = createAgent({
           name,
           systemPrompt,
-          messages: [],
           isMainAgent: false,
-        };
+          modelSelection: selection,
+        });
         set({ agents: [...agents, newAgent] });
         return newAgent;
       },
@@ -152,4 +209,3 @@ export const useAgentStore = create<AgentStore>()(
         }
       )
     );
-

@@ -276,14 +276,51 @@ export const handlePollMessages = async (
   }
 };
 
+const resolveSubAgentModelSelection = (creatingAgentId: string) => {
+  const store = useAgentStore.getState();
+  const creatingAgent = store.getAgentById(creatingAgentId);
+
+  if (!creatingAgent) {
+    return null;
+  }
+
+  const strategy = creatingAgent.subAgentModelStrategy || 'inherit';
+
+  if (strategy === 'fixed' && creatingAgent.subAgentModelPreference) {
+    return creatingAgent.subAgentModelPreference;
+  }
+
+  if (strategy === 'random' && creatingAgent.subAgentModelPool?.length) {
+    const pool = creatingAgent.subAgentModelPool.filter(
+      (item): item is NonNullable<typeof item> =>
+        Boolean(item?.providerId && item?.modelId)
+    );
+    if (pool.length > 0) {
+      const index = Math.floor(Math.random() * pool.length);
+      return pool[index];
+    }
+  }
+
+  if (creatingAgent.providerId && creatingAgent.modelId) {
+    return {
+      providerId: creatingAgent.providerId,
+      modelId: creatingAgent.modelId,
+    };
+  }
+
+  return null;
+};
+
 export const handleCreateSubAgent = (
   toolCallId: string,
   name: string,
   systemPrompt: string,
-  addToolResult: AddToolResult
+  addToolResult: AddToolResult,
+  creatingAgentId: string
 ) => {
-  const createSubAgent = useAgentStore.getState().createSubAgent;
-  const newAgent = createSubAgent(name, systemPrompt);
+  const store = useAgentStore.getState();
+  const selection = resolveSubAgentModelSelection(creatingAgentId);
+  const newAgent = store.createSubAgent(name, systemPrompt, selection);
 
   addToolResult({
     tool: 'create_sub_agent',
@@ -320,4 +357,3 @@ export const handleDeleteSubAgent = (
     },
   });
 };
-

@@ -46,10 +46,9 @@ export const mainAgentTools = {
 };
 
 // Get tools based on whether agent is main or not
-export function getToolsForAgent(isMainAgent: boolean, currentAgentId?: string) {
+export function getToolsForAgent(isMainAgent: boolean) {
   if (isMainAgent) {
     return { ...commonTools, ...mainAgentTools };
   }
   return commonTools;
 }
-

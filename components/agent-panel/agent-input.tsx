@@ -17,6 +17,7 @@ interface AgentInputProps {
   onSubmit: (message: PromptInputMessage) => void;
   status: ChatStatus;
   isLoading: boolean;
+  disabledReason?: string | null;
 }
 
 export function AgentInput({
@@ -25,21 +26,33 @@ export function AgentInput({
   onSubmit,
   status,
   isLoading,
+  disabledReason,
 }: AgentInputProps) {
+  const isDisabled = Boolean(disabledReason);
+  const placeholder = isDisabled ? disabledReason ?? undefined : 'Type your message...';
+
   return (
     <CardFooter className="p-0">
       <div className="w-full p-4 border-t border-zinc-200 dark:border-zinc-800">
-        <PromptInput onSubmit={onSubmit}>
+        <PromptInput
+          onSubmit={(message) => {
+            if (isDisabled) {
+              return;
+            }
+            onSubmit(message);
+          }}
+        >
           <PromptInputBody>
             <PromptInputTextarea
               onChange={(e) => onInputChange(e.target.value)}
               value={input}
-              placeholder="Type your message..."
+              placeholder={placeholder}
+              disabled={isDisabled}
             />
           </PromptInputBody>
           <PromptInputFooter className="justify-end">
             <PromptInputSubmit
-              disabled={!input.trim() && !isLoading}
+              disabled={isDisabled || (!input.trim() && !isLoading)}
               status={status}
             />
           </PromptInputFooter>
@@ -48,4 +61,3 @@ export function AgentInput({
     </CardFooter>
   );
 }
-

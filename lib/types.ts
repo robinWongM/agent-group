@@ -1,16 +1,57 @@
 import type { UIMessage, ToolUIPart } from "ai";
 
+// ============================================================================
+// LLM Provider & Model Types
+// ============================================================================
+
+export interface ProviderModelOption {
+  id: string;
+  modelId: string;
+  label: string;
+}
+
+export type SdkPackage = 'openai' | 'anthropic' | 'google-generative-ai' | 'openai-compatible';
+
+export interface LlmProviderConfig {
+  id: string;
+  name: string;
+  baseUrl: string;
+  sdkPackage: SdkPackage;
+  encryptedApiKey: string | null;
+  models: ProviderModelOption[];
+  defaultModelId?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export type SubAgentModelStrategy = 'inherit' | 'fixed' | 'random';
+
+export interface AgentModelSelection {
+  providerId: string;
+  modelId: string;
+}
+
 export interface Agent {
   id: string;
   name: string;
   systemPrompt: string;
   messages: UIMessage[];
   isMainAgent: boolean;
+  providerId?: string | null;
+  modelId?: string | null;
+  subAgentModelStrategy?: SubAgentModelStrategy;
+  subAgentModelPreference?: AgentModelSelection | null;
+  subAgentModelPool?: AgentModelSelection[];
 }
 
 export interface AgentConfig {
   name: string;
   systemPrompt: string;
+  providerId?: string | null;
+  modelId?: string | null;
+  subAgentModelStrategy?: SubAgentModelStrategy;
+  subAgentModelPreference?: AgentModelSelection | null;
+  subAgentModelPool?: AgentModelSelection[];
 }
 
 // ============================================================================
@@ -26,7 +67,7 @@ export interface DeleteSubAgentInput {
   agentId: string;
 }
 
-export interface ListAgentsInput {}
+export type ListAgentsInput = Record<string, never>;
 
 export interface SendMessageToAgentInput {
   agentNames: string[];
