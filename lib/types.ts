@@ -24,7 +24,7 @@ export interface LlmProviderConfig {
   updatedAt?: number;
 }
 
-export type SubAgentModelStrategy = 'inherit' | 'fixed' | 'random';
+export type SubAgentModelStrategy = 'inherit' | 'custom';
 
 export interface AgentModelSelection {
   providerId: string;

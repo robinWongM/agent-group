@@ -286,21 +286,28 @@ const resolveSubAgentModelSelection = (creatingAgentId: string) => {
 
   const strategy = creatingAgent.subAgentModelStrategy || 'inherit';
 
-  if (strategy === 'fixed' && creatingAgent.subAgentModelPreference) {
-    return creatingAgent.subAgentModelPreference;
-  }
-
-  if (strategy === 'random' && creatingAgent.subAgentModelPool?.length) {
-    const pool = creatingAgent.subAgentModelPool.filter(
+  // Handle 'custom' strategy (can have 1 or more models in the pool)
+  // Also handle legacy 'fixed' and 'random' strategies (stored as string in DB)
+  if (strategy === 'custom' || creatingAgent.subAgentModelPool?.length) {
+    const pool = creatingAgent.subAgentModelPool?.filter(
       (item): item is NonNullable<typeof item> =>
         Boolean(item?.providerId && item?.modelId)
-    );
+    ) || [];
+    
     if (pool.length > 0) {
-      const index = Math.floor(Math.random() * pool.length);
+      // If pool has 1 item, always use it (fixed behavior)
+      // If pool has multiple items, pick randomly
+      const index = pool.length === 1 ? 0 : Math.floor(Math.random() * pool.length);
       return pool[index];
     }
   }
 
+  // Legacy support: handle old 'fixed' strategy with subAgentModelPreference
+  if (creatingAgent.subAgentModelPreference) {
+    return creatingAgent.subAgentModelPreference;
+  }
+
+  // Default to 'inherit' - use the creating agent's model
   if (creatingAgent.providerId && creatingAgent.modelId) {
     return {
       providerId: creatingAgent.providerId,
