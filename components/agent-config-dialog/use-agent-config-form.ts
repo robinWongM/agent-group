@@ -63,26 +63,13 @@ export function useAgentConfigForm(agent: Agent | null) {
       setProviderId(agent.providerId ?? null);
       setModelId(agent.modelId ?? null);
 
-      // Migrate old 'fixed' and 'random' strategies to new 'custom' strategy
-      const rawStrategy = agent.subAgentModelStrategy ?? 'inherit';
-      const strategy = rawStrategy === 'fixed' || rawStrategy === 'random' ? 'custom' : rawStrategy;
-      setSubAgentStrategy(strategy);
+      setSubAgentStrategy(agent.subAgentModelStrategy ?? 'inherit');
       
-      // For old 'fixed' strategy, convert to pool with single item
-      if (rawStrategy === 'fixed' && agent.subAgentModelPreference) {
-        setSubAgentPoolSelections([
-          `${agent.subAgentModelPreference.providerId}::${agent.subAgentModelPreference.modelId}`
-        ]);
-        setSubAgentProviderId(null);
-        setSubAgentModelId(null);
-      } else {
-        setSubAgentProviderId(agent.subAgentModelPreference?.providerId ?? agent.providerId ?? null);
-        setSubAgentModelId(agent.subAgentModelPreference?.modelId ?? agent.modelId ?? null);
-        setSubAgentPoolSelections(
-          agent.subAgentModelPool?.map((item) => `${item.providerId}::${item.modelId}`) ?? []
-        );
-      }
-      /* eslint-enable react-hooks/set-state-in-effect */
+      setSubAgentProviderId(agent.subAgentModelPreference?.providerId ?? agent.providerId ?? null);
+      setSubAgentModelId(agent.subAgentModelPreference?.modelId ?? agent.modelId ?? null);
+      setSubAgentPoolSelections(
+        agent.subAgentModelPool?.map((item) => `${item.providerId}::${item.modelId}`) ?? []
+      );
     }
   }, [agent]);
 
