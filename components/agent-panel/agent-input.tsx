@@ -9,12 +9,13 @@ import {
   PromptInputSubmit,
   type PromptInputMessage,
 } from '@/components/ai-elements/prompt-input';
+import { ChatStatus } from 'ai';
 
 interface AgentInputProps {
   input: string;
   onInputChange: (value: string) => void;
   onSubmit: (message: PromptInputMessage) => void;
-  status: string;
+  status: ChatStatus;
   isLoading: boolean;
 }
 
