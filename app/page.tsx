@@ -6,6 +6,7 @@ import { useAgentStore } from '@/stores/agent-store';
 import { AgentPanel } from '@/components/agent-panel';
 import { AgentConfigDialog } from '@/components/agent-config-dialog';
 import { ProviderSettingsDialog } from '@/components/provider-settings-dialog';
+import { ModeToggle } from '@/components/mode-toggle';
 import { Button } from '@/components/ui/button';
 import { AlarmClock, Plus, KeyRound } from 'lucide-react';
 
@@ -55,7 +56,10 @@ export default function Home() {
       {/* Header */}
       <header className="border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
         <div className="flex items-center justify-between p-4">
-          <h1 className="text-2xl font-bold">Agent Group Chat</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold">Agent Group Chat</h1>
+            <ModeToggle />
+          </div>
           <div className="flex gap-2 items-center">
             <Button onClick={() => setProviderDialogOpen(true)} variant="outline">
               <KeyRound className="h-4 w-4" /> Providers
