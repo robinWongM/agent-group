@@ -8,6 +8,7 @@ import { useAgentStore } from '@/stores/agent-store';
 import { useProviderStore } from '@/stores/provider-store';
 import { useDecryptedApiKey } from '@/hooks/use-decrypted-api-key';
 import { messageBus } from '@/lib/message-bus';
+import { agentActivityTracker } from '@/lib/agent-activity-tracker';
 import { Card } from '@/components/ui/card';
 import { type PromptInputMessage } from '@/components/ai-elements/prompt-input';
 import { AgentHeader } from './agent-panel/agent-header';
@@ -217,6 +218,18 @@ export function AgentPanel({
       }
     },
   });
+
+  useEffect(() => {
+    agentActivityTracker.registerAgent(agent.id, agent.isMainAgent);
+    return () => {
+      agentActivityTracker.unregisterAgent(agent.id);
+    };
+  }, [agent.id, agent.isMainAgent]);
+
+  useEffect(() => {
+    const isGenerating = status === 'streaming' || status === 'submitted';
+    agentActivityTracker.updateBaseState(agent.id, isGenerating ? 'generating' : 'idle');
+  }, [agent.id, status]);
 
   const handleSubmit = (message: PromptInputMessage) => {
     if (disabledReason) {

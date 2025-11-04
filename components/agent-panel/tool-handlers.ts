@@ -1,5 +1,6 @@
 import { useAgentStore } from '@/stores/agent-store';
 import { messageBus } from '@/lib/message-bus';
+import { agentActivityTracker } from '@/lib/agent-activity-tracker';
 import type { AddToolResult, AgentCommunication, PendingCommunicationMessage } from '@/lib/types';
 
 // Helper function to check if agent has pending messages from main agent
@@ -415,6 +416,8 @@ export const handlePollMessages = async (
   addToolResult: AddToolResult,
   currentAgentId: string
 ) => {
+  agentActivityTracker.setPolling(currentAgentId, true);
+
   try {
     // Wait for messages - this will block indefinitely until messages arrive
     const messages = await messageBus.waitForMessages(currentAgentId, undefined);
@@ -454,6 +457,9 @@ export const handlePollMessages = async (
       state: 'output-error',
       errorText: error instanceof Error ? error.message : 'Failed to poll messages',
     });
+  }
+  finally {
+    agentActivityTracker.setPolling(currentAgentId, false);
   }
 };
 
