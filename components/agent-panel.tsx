@@ -20,6 +20,7 @@ import {
   handlePollMessages,
   handleCreateSubAgent,
   handleDeleteSubAgent,
+  handleApproveMessage,
 } from './agent-panel/tool-handlers';
 
 interface AgentPanelProps {
@@ -176,8 +177,7 @@ export function AgentPanel({
           }
 
           case 'poll_messages_from_agent': {
-            const { timeoutSeconds } = toolCall.input as { timeoutSeconds?: number };
-            await handlePollMessages(toolCall.toolCallId, addToolResult, agent.id, timeoutSeconds);
+            await handlePollMessages(toolCall.toolCallId, addToolResult, agent.id);
             break;
           }
 
@@ -190,6 +190,12 @@ export function AgentPanel({
           case 'delete_sub_agent': {
             const { agentId } = toolCall.input as { agentId: string };
             handleDeleteSubAgent(toolCall.toolCallId, agentId, addToolResult);
+            break;
+          }
+
+          case 'approve_message': {
+            const { messageId, action, reason } = toolCall.input as { messageId: string; action: 'approve' | 'reject'; reason?: string };
+            handleApproveMessage(toolCall.toolCallId, messageId, action, reason, addToolResult);
             break;
           }
 
@@ -303,6 +309,22 @@ export function AgentPanel({
 
   // Get global auto-wakeup setting
   const autoWakeupEnabled = useAgentStore((state) => state.autoWakeupEnabled);
+
+  // Set main agent ID in message bus when agent is main agent
+  useEffect(() => {
+    if (agent.isMainAgent) {
+      messageBus.setMainAgentId(agent.id);
+    }
+  }, [agent.id, agent.isMainAgent]);
+
+  // Initialize main agent ID in message bus when component mounts
+  useEffect(() => {
+    const agents = useAgentStore.getState().agents;
+    const mainAgent = agents.find(a => a.isMainAgent);
+    if (mainAgent) {
+      messageBus.setMainAgentId(mainAgent.id);
+    }
+  }, []);
 
   // Auto-wakeup: Check every 5 seconds if there are pending messages and agent is idle
   useEffect(() => {

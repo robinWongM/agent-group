@@ -82,6 +82,12 @@ export interface PollMessagesInput {
   timeoutSeconds?: number;
 }
 
+export interface ApproveMessageInput {
+  messageId: string;
+  action: 'approve' | 'reject';
+  reason?: string; // Only used for rejection
+}
+
 // ============================================================================
 // Tool Output Types
 // ============================================================================
@@ -123,6 +129,12 @@ export interface PollMessagesOutput {
   messages: ReceivedMessage[];
   timedOut: boolean;
   message?: string;
+}
+
+export interface ApproveMessageOutput {
+  success: boolean;
+  message: string;
+  messageId: string;
 }
 
 // ============================================================================
@@ -177,13 +189,22 @@ export interface PollMessagesToolPart {
   output?: PollMessagesOutput;
 }
 
+export interface ApproveMessageToolPart {
+  type: 'tool-approve_message';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: ApproveMessageInput;
+  output?: ApproveMessageOutput;
+}
+
 export type ToolMessagePart =
   | CreateSubAgentToolPart
   | DeleteSubAgentToolPart
   | ListAgentsToolPart
   | SendMessageToAgentToolPart
   | SendMessageToAllAgentsToolPart
-  | PollMessagesToolPart;
+  | PollMessagesToolPart
+  | ApproveMessageToolPart;
 
 // ============================================================================
 // Extended Message Types

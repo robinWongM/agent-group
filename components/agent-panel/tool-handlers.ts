@@ -104,12 +104,9 @@ export const handleSendMessageToAgent = (
   currentAgentId: string,
   currentAgentName: string
 ) => {
-  // Check if current agent has pending messages to process
-  if (checkPendingMessages(currentAgentId, 'send_message_to_agent', toolCallId, addToolResult)) {
-    return;
-  }
-
   const agents = useAgentStore.getState().agents;
+  const currentAgent = agents.find(a => a.id === currentAgentId);
+  const mainAgent = agents.find(a => a.isMainAgent);
 
   // Filter out self from the list and find agents by name
   const validTargets = agentNames
@@ -130,28 +127,60 @@ export const handleSendMessageToAgent = (
   }
 
   try {
-    const { successfulAgents, failedAgents } = sendMessagesToAgents(
-      validTargets,
-      message,
-      currentAgentId,
-      currentAgentName
-    );
+    // Check if this is a direct message (involving main agent)
+    const isDirectMessage = currentAgent?.isMainAgent || 
+      validTargets.some(target => target.id === mainAgent?.id);
+    
+    if (isDirectMessage) {
+      // Direct communication with main agent or from main agent - no approval needed
+      const { successfulAgents, failedAgents } = sendMessagesToAgents(
+        validTargets,
+        message,
+        currentAgentId,
+        currentAgentName
+      );
 
-    const successCount = successfulAgents.length;
-    const failedCount = failedAgents.length;
-    const resultMessage = buildResultMessage(successCount, failedCount, successfulAgents, 'message');
+      const successCount = successfulAgents.length;
+      const failedCount = failedAgents.length;
+      const resultMessage = buildResultMessage(successCount, failedCount, successfulAgents, 'message');
 
-    addToolResult({
-      tool: 'send_message_to_agent',
-      toolCallId,
-      output: {
-        success: successCount > 0,
-        message: resultMessage,
-        timestamp: Date.now(),
-        targetAgents: successfulAgents,
-        failedAgents: failedCount > 0 ? failedAgents : undefined,
-      },
-    });
+      addToolResult({
+        tool: 'send_message_to_agent',
+        toolCallId,
+        output: {
+          success: successCount > 0,
+          message: resultMessage,
+          timestamp: Date.now(),
+          targetAgents: successfulAgents,
+          failedAgents: failedCount > 0 ? failedAgents : undefined,
+        },
+      });
+    } else {
+      // Sub-agent to sub-agent communication - requires approval
+      const messageIds: string[] = [];
+      
+      for (const targetAgent of validTargets) {
+        const messageId = messageBus.submitMessageForApproval(
+          currentAgentId,
+          currentAgentName,
+          targetAgent.id,
+          targetAgent.name,
+          message
+        );
+        messageIds.push(messageId);
+      }
+
+      addToolResult({
+        tool: 'send_message_to_agent',
+        toolCallId,
+        output: {
+          success: true,
+          message: `Your message has been submitted to the Main Agent for approval. Message IDs: ${messageIds.join(', ')}. The Main Agent will review and either approve or reject your message.`,
+          timestamp: Date.now(),
+          pendingMessageIds: messageIds,
+        },
+      });
+    }
   } catch (error) {
     addToolResult({
       tool: 'send_message_to_agent',
@@ -169,11 +198,6 @@ export const handleSendMessageToAllAgents = (
   currentAgentId: string,
   currentAgentName: string
 ) => {
-  // Check if current agent has pending messages to process
-  if (checkPendingMessages(currentAgentId, 'send_message_to_all_agents', toolCallId, addToolResult)) {
-    return;
-  }
-
   const agents = useAgentStore.getState().agents;
 
   // Get all agents except self
@@ -225,19 +249,14 @@ export const handleSendMessageToAllAgents = (
 export const handlePollMessages = async (
   toolCallId: string,
   addToolResult: AddToolResult,
-  currentAgentId: string,
-  timeoutSeconds?: number
+  currentAgentId: string
 ) => {
   try {
-    // Default timeout is 30 seconds
-    const timeout = timeoutSeconds !== undefined ? timeoutSeconds : 30;
-    const timeoutMs = timeout > 0 ? timeout * 1000 : undefined;
-    
-    // Wait for messages - this will block until messages arrive or timeout
-    const messages = await messageBus.waitForMessages(currentAgentId, timeoutMs);
+    // Wait for messages - this will block indefinitely until messages arrive
+    const messages = await messageBus.waitForMessages(currentAgentId, undefined);
 
     if (messages.length === 0) {
-      // Timeout occurred, no messages received
+      // No messages received (shouldn't happen often since we wait indefinitely)
       addToolResult({
         tool: 'poll_messages_from_agent',
         toolCallId,
@@ -245,8 +264,7 @@ export const handlePollMessages = async (
           success: true,
           messageCount: 0,
           messages: [],
-          timedOut: true,
-          message: `No messages polled within ${timeout} second(s).`,
+          message: 'No messages in queue.',
         },
       });
     } else {
@@ -262,7 +280,6 @@ export const handlePollMessages = async (
             content: msg.message,
             timestamp: msg.timestamp,
           })),
-          timedOut: false,
         },
       });
     }
@@ -363,4 +380,46 @@ export const handleDeleteSubAgent = (
       message: `Deleted sub-agent "${agentToDelete?.name || agentId}"`,
     },
   });
+};
+
+export const handleApproveMessage = (
+  toolCallId: string,
+  messageId: string,
+  action: 'approve' | 'reject',
+  reason: string | undefined,
+  addToolResult: AddToolResult
+) => {
+  try {
+    let success = false;
+    let message = '';
+
+    if (action === 'approve') {
+      success = messageBus.approveMessage(messageId);
+      message = success 
+        ? `Message ${messageId} has been approved and sent to the target agent.`
+        : `Failed to approve message ${messageId}. The message may not exist or may have already been processed.`;
+    } else {
+      success = messageBus.rejectMessage(messageId, reason);
+      message = success 
+        ? `Message ${messageId} has been rejected${reason ? ` with reason: ${reason}` : ''}. The sender will be notified.`
+        : `Failed to reject message ${messageId}. The message may not exist or may have already been processed.`;
+    }
+
+    addToolResult({
+      tool: 'approve_message',
+      toolCallId,
+      output: {
+        success,
+        message,
+        messageId,
+      },
+    });
+  } catch (error) {
+    addToolResult({
+      tool: 'approve_message',
+      toolCallId,
+      state: 'output-error',
+      errorText: error instanceof Error ? error.message : 'Failed to process message approval',
+    });
+  }
 };

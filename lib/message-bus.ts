@@ -7,6 +7,18 @@ interface QueuedMessage {
   recipientNames: string[]; // List of all recipients (like CC in email)
 }
 
+// Pending message awaiting approval from main agent
+interface PendingMessage {
+  id: string; // Unique ID for approval tracking
+  senderId: string;
+  senderName: string;
+  targetAgentId: string;
+  targetAgentName: string;
+  message: string;
+  timestamp: number;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
 // Pending receiver (waiting for messages)
 interface PendingReceiver {
   resolve: (messages: QueuedMessage[]) => void;
@@ -16,6 +28,8 @@ interface PendingReceiver {
 class MessageBus {
   private messageQueues = new Map<string, QueuedMessage[]>();
   private pendingReceivers = new Map<string, PendingReceiver>();
+  private pendingMessages = new Map<string, PendingMessage>(); // messageId -> message
+  private mainAgentId?: string;
 
   /**
    * Send a message to an agent's queue
@@ -158,6 +172,131 @@ class MessageBus {
    */
   hasPendingReceiver(agentId: string): boolean {
     return this.pendingReceivers.has(agentId);
+  }
+
+  /**
+   * Set the main agent ID for approval system
+   */
+  setMainAgentId(agentId: string) {
+    this.mainAgentId = agentId;
+  }
+
+  /**
+   * Get the main agent ID
+   */
+  getMainAgentId(): string | undefined {
+    return this.mainAgentId;
+  }
+
+  /**
+   * Submit a message for approval (used by sub-agents)
+   */
+  submitMessageForApproval(
+    senderId: string,
+    senderName: string,
+    targetAgentId: string,
+    targetAgentName: string,
+    message: string
+  ): string {
+    const messageId = `msg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    const pendingMessage: PendingMessage = {
+      id: messageId,
+      senderId,
+      senderName,
+      targetAgentId,
+      targetAgentName,
+      message,
+      timestamp: Date.now(),
+      status: 'pending',
+    };
+    
+    this.pendingMessages.set(messageId, pendingMessage);
+    
+    // Send the full message details to main agent for approval
+    if (this.mainAgentId) {
+      const approvalMessage = `MESSAGE FOR APPROVAL:
+ID: ${messageId}
+From: ${senderName} (${senderId})
+To: ${targetAgentName} (${targetAgentId})
+Content: "${message}"
+Timestamp: ${new Date(pendingMessage.timestamp).toLocaleString()}
+
+Use approve_message tool to approve or reject this message.`;
+      this.sendMessage(this.mainAgentId, senderId, senderName, approvalMessage, ['Main Agent']);
+    }
+    
+    return messageId;
+  }
+
+  /**
+   * Get all pending messages for approval (main agent only)
+   */
+  getPendingMessages(): PendingMessage[] {
+    return Array.from(this.pendingMessages.values()).filter(msg => msg.status === 'pending');
+  }
+
+  /**
+   * Approve a pending message
+   */
+  approveMessage(messageId: string): boolean {
+    const pendingMessage = this.pendingMessages.get(messageId);
+    if (!pendingMessage || pendingMessage.status !== 'pending') {
+      return false;
+    }
+
+    // Update status
+    pendingMessage.status = 'approved';
+    
+    // Actually send the message to the target agent
+    this.sendMessage(
+      pendingMessage.targetAgentId,
+      pendingMessage.senderId,
+      pendingMessage.senderName,
+      pendingMessage.message,
+      [pendingMessage.targetAgentName]
+    );
+
+    // Remove from pending
+    this.pendingMessages.delete(messageId);
+    
+    // Notify sender about approval
+    if (this.mainAgentId) {
+      const approvalNotification = `APPROVED: Your message to ${pendingMessage.targetAgentName} has been approved and sent (ID: ${messageId})`;
+      this.sendMessage(pendingMessage.senderId, this.mainAgentId, 'Main Agent', approvalNotification, [pendingMessage.senderName]);
+    }
+
+    return true;
+  }
+
+  /**
+   * Reject a pending message
+   */
+  rejectMessage(messageId: string, reason?: string): boolean {
+    const pendingMessage = this.pendingMessages.get(messageId);
+    if (!pendingMessage || pendingMessage.status !== 'pending') {
+      return false;
+    }
+
+    // Update status
+    pendingMessage.status = 'rejected';
+    
+    // Notify sender about rejection
+    if (this.mainAgentId) {
+      const rejectionNotification = `REJECTED: Your message to ${pendingMessage.targetAgentName} was rejected${reason ? ` - Reason: ${reason}` : ''} (ID: ${messageId})`;
+      this.sendMessage(pendingMessage.senderId, this.mainAgentId, 'Main Agent', rejectionNotification, [pendingMessage.senderName]);
+    }
+
+    // Remove from pending
+    this.pendingMessages.delete(messageId);
+
+    return true;
+  }
+
+  /**
+   * Get a specific pending message by ID
+   */
+  getPendingMessage(messageId: string): PendingMessage | undefined {
+    return this.pendingMessages.get(messageId);
   }
 }
 

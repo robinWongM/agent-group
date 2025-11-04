@@ -21,10 +21,8 @@ export const commonTools = {
     }),
   }),
   poll_messages_from_agent: tool({
-    description: 'Poll for messages from other agents. This tool will wait until there are messages in your queue, then return all pending messages. The messages are cleared from the queue after being polled. If no messages arrive within the timeout period, returns an empty result.',
-    inputSchema: z.object({
-      timeoutSeconds: z.number().optional().describe('Maximum time to wait for messages in seconds. Defaults to 30 seconds.'),
-    }),
+    description: 'Poll for messages from other agents. This tool will wait until there are messages in your queue, then return all pending messages. The messages are cleared from the queue after being polled.',
+    inputSchema: z.object({}),
   }),
 };
 
@@ -41,6 +39,14 @@ export const mainAgentTools = {
     description: 'Delete a sub-agent by its ID. Cannot delete the main agent.',
     inputSchema: z.object({
       agentId: z.string().describe('The ID of the agent to delete'),
+    }),
+  }),
+  approve_message: tool({
+    description: 'Approve or reject a pending message from a sub-agent. As the main agent, you control all communication between sub-agents.',
+    inputSchema: z.object({
+      messageId: z.string().describe('The unique ID of the pending message to approve or reject'),
+      action: z.enum(['approve', 'reject']).describe('Whether to approve or reject the message'),
+      reason: z.string().optional().describe('Optional reason for rejection (only used when action is "reject")'),
     }),
   }),
 };
