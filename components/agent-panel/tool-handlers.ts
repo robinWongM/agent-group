@@ -1,6 +1,6 @@
 import { useAgentStore } from '@/stores/agent-store';
 import { messageBus } from '@/lib/message-bus';
-import type { AddToolResult } from '@/lib/types';
+import type { AddToolResult, AgentCommunication, PendingCommunicationMessage } from '@/lib/types';
 
 // Helper function to check if agent has pending messages from main agent
 const checkPendingMessages = (
@@ -36,7 +36,8 @@ const sendMessagesToAgents = (
   targetAgents: Array<{ id: string; name: string }>,
   message: string,
   currentAgentId: string,
-  currentAgentName: string
+  currentAgentName: string,
+  toolType: 'send_message_to_agent' | 'send_message_to_all_agents'
 ) => {
   const successfulAgents = [];
   const failedAgents = [];
@@ -57,7 +58,92 @@ const sendMessagesToAgents = (
     }
   }
 
+  // Track the communication if at least one message was sent successfully
+  if (successfulAgents.length > 0) {
+    const agents = useAgentStore.getState().agents;
+    const currentAgent = agents.find(a => a.id === currentAgentId);
+    const mainAgent = agents.find(a => a.isMainAgent);
+    const isMainAgentInvolved = currentAgent?.isMainAgent || 
+      successfulAgents.some(agent => {
+        const targetAgent = agents.find(a => a.name === agent.name);
+        return targetAgent?.id === mainAgent?.id;
+      });
+
+    trackCommunication(
+      currentAgentId,
+      currentAgentName,
+      successfulAgents.map(agent => {
+        const targetAgent = agents.find(a => a.name === agent.name);
+        return targetAgent?.id || '';
+      }).filter(id => id !== ''),
+      successfulAgents.map(agent => agent.name),
+      message,
+      toolType,
+      'sent',
+      isMainAgentInvolved
+    );
+  }
+
   return { successfulAgents, failedAgents };
+};
+
+// Helper function to track communications in the store
+const trackCommunication = (
+  senderId: string,
+  senderName: string,
+  recipientIds: string[],
+  recipientNames: string[],
+  message: string,
+  toolType: 'send_message_to_agent' | 'send_message_to_all_agents',
+  status: AgentCommunication['status'] = 'sent',
+  isMainAgentInvolved: boolean = false,
+  pendingMessages?: PendingCommunicationMessage[]
+) => {
+  const store = useAgentStore.getState();
+  const communication: AgentCommunication = {
+    id: `comm-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+    senderId,
+    senderName,
+    recipientIds,
+    recipientNames,
+    message,
+    timestamp: Date.now(),
+    toolType,
+    status,
+    isMainAgentInvolved,
+    pendingMessages,
+  };
+  store.addCommunication(communication);
+};
+
+const restorePendingMessageFromStore = (messageId: string): boolean => {
+  const store = useAgentStore.getState();
+  const pendingCommunication = store.communications.find(comm =>
+    comm.status === 'pending_approval' &&
+    comm.pendingMessages?.some(pm => pm.id === messageId)
+  );
+
+  if (!pendingCommunication) {
+    return false;
+  }
+
+  const pendingMessage = pendingCommunication.pendingMessages?.find(pm => pm.id === messageId);
+  if (!pendingMessage) {
+    return false;
+  }
+
+  messageBus.restorePendingMessage({
+    id: pendingMessage.id,
+    senderId: pendingCommunication.senderId,
+    senderName: pendingCommunication.senderName,
+    targetAgentId: pendingMessage.targetAgentId,
+    targetAgentName: pendingMessage.targetAgentName,
+    message: pendingCommunication.message,
+    timestamp: pendingMessage.timestamp ?? pendingCommunication.timestamp,
+    status: 'pending',
+  });
+
+  return true;
 };
 
 // Helper function to build result message
@@ -137,7 +223,8 @@ export const handleSendMessageToAgent = (
         validTargets,
         message,
         currentAgentId,
-        currentAgentName
+        currentAgentName,
+        'send_message_to_agent'
       );
 
       const successCount = successfulAgents.length;
@@ -158,6 +245,7 @@ export const handleSendMessageToAgent = (
     } else {
       // Sub-agent to sub-agent communication - requires approval
       const messageIds: string[] = [];
+      const pendingDetails: PendingCommunicationMessage[] = [];
       
       for (const targetAgent of validTargets) {
         const messageId = messageBus.submitMessageForApproval(
@@ -168,7 +256,30 @@ export const handleSendMessageToAgent = (
           message
         );
         messageIds.push(messageId);
+
+        const pendingMessage = messageBus.getPendingMessage(messageId);
+        if (pendingMessage) {
+          pendingDetails.push({
+            id: pendingMessage.id,
+            targetAgentId: pendingMessage.targetAgentId,
+            targetAgentName: pendingMessage.targetAgentName,
+            timestamp: pendingMessage.timestamp,
+          });
+        }
       }
+
+      // Track the communication as pending approval
+      trackCommunication(
+        currentAgentId,
+        currentAgentName,
+        validTargets.map(agent => agent.id),
+        validTargets.map(agent => agent.name),
+        message,
+        'send_message_to_agent',
+        'pending_approval',
+        false,
+        pendingDetails.length > 0 ? pendingDetails : undefined
+      );
 
       addToolResult({
         tool: 'send_message_to_agent',
@@ -199,6 +310,8 @@ export const handleSendMessageToAllAgents = (
   currentAgentName: string
 ) => {
   const agents = useAgentStore.getState().agents;
+  const currentAgent = agents.find(a => a.id === currentAgentId);
+  const mainAgent = agents.find(a => a.isMainAgent);
 
   // Get all agents except self
   const validTargets = agents.filter(a => a.id !== currentAgentId);
@@ -214,26 +327,77 @@ export const handleSendMessageToAllAgents = (
   }
 
   try {
-    const { successfulAgents, failedAgents } = sendMessagesToAgents(
-      validTargets,
-      message,
-      currentAgentId,
-      currentAgentName
-    );
+    if (currentAgent?.isMainAgent) {
+      const { successfulAgents, failedAgents } = sendMessagesToAgents(
+        validTargets,
+        message,
+        currentAgentId,
+        currentAgentName,
+        'send_message_to_all_agents'
+      );
 
-    const successCount = successfulAgents.length;
-    const failedCount = failedAgents.length;
-    const resultMessage = buildResultMessage(successCount, failedCount, successfulAgents, 'broadcast');
+      const successCount = successfulAgents.length;
+      const failedCount = failedAgents.length;
+      const resultMessage = buildResultMessage(successCount, failedCount, successfulAgents, 'broadcast');
+
+      addToolResult({
+        tool: 'send_message_to_all_agents',
+        toolCallId,
+        output: {
+          success: successCount > 0,
+          message: resultMessage,
+          targetAgents: successfulAgents,
+          timestamp: Date.now(),
+          failedAgents: failedCount > 0 ? failedAgents : undefined,
+        },
+      });
+      return;
+    }
+
+    const pendingMessageIds: string[] = [];
+    const pendingDetails: PendingCommunicationMessage[] = [];
+
+    for (const targetAgent of validTargets) {
+      const messageId = messageBus.submitMessageForApproval(
+        currentAgentId,
+        currentAgentName,
+        targetAgent.id,
+        targetAgent.name,
+        message
+      );
+      pendingMessageIds.push(messageId);
+
+      const pendingMessage = messageBus.getPendingMessage(messageId);
+      if (pendingMessage) {
+        pendingDetails.push({
+          id: pendingMessage.id,
+          targetAgentId: pendingMessage.targetAgentId,
+          targetAgentName: pendingMessage.targetAgentName,
+          timestamp: pendingMessage.timestamp,
+        });
+      }
+    }
+
+    trackCommunication(
+      currentAgentId,
+      currentAgentName,
+      validTargets.map(agent => agent.id),
+      validTargets.map(agent => agent.name),
+      message,
+      'send_message_to_all_agents',
+      'pending_approval',
+      Boolean(mainAgent && validTargets.some(agent => agent.id === mainAgent.id)),
+      pendingDetails.length > 0 ? pendingDetails : undefined
+    );
 
     addToolResult({
       tool: 'send_message_to_all_agents',
       toolCallId,
       output: {
-        success: successCount > 0,
-        message: resultMessage,
-        targetAgents: successfulAgents,
+        success: true,
+        message: `Broadcast submitted to the Main Agent for approval. Message IDs: ${pendingMessageIds.join(', ')}.`,
         timestamp: Date.now(),
-        failedAgents: failedCount > 0 ? failedAgents : undefined,
+        pendingMessageIds,
       },
     });
   } catch (error) {
@@ -393,16 +557,30 @@ export const handleApproveMessage = (
     let success = false;
     let message = '';
 
+    const attemptAction = () => {
+      if (action === 'approve') {
+        return messageBus.approveMessage(messageId);
+      }
+      return messageBus.rejectMessage(messageId, reason);
+    };
+
+    success = attemptAction();
+
+    if (!success) {
+      const restored = restorePendingMessageFromStore(messageId);
+      if (restored) {
+        success = attemptAction();
+      }
+    }
+
     if (action === 'approve') {
-      success = messageBus.approveMessage(messageId);
       message = success 
         ? `Message ${messageId} has been approved and sent to the target agent.`
-        : `Failed to approve message ${messageId}. The message may not exist or may have already been processed.`;
+        : `Failed to approve message ${messageId}. The message may not exist, may have already been processed, or the pending approval was cleared.`;
     } else {
-      success = messageBus.rejectMessage(messageId, reason);
       message = success 
         ? `Message ${messageId} has been rejected${reason ? ` with reason: ${reason}` : ''}. The sender will be notified.`
-        : `Failed to reject message ${messageId}. The message may not exist or may have already been processed.`;
+        : `Failed to reject message ${messageId}. The message may not exist, may have already been processed, or the pending approval was cleared.`;
     }
 
     addToolResult({

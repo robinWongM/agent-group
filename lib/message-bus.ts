@@ -8,7 +8,7 @@ interface QueuedMessage {
 }
 
 // Pending message awaiting approval from main agent
-interface PendingMessage {
+export interface PendingMessage {
   id: string; // Unique ID for approval tracking
   senderId: string;
   senderName: string;
@@ -30,6 +30,8 @@ class MessageBus {
   private pendingReceivers = new Map<string, PendingReceiver>();
   private pendingMessages = new Map<string, PendingMessage>(); // messageId -> message
   private mainAgentId?: string;
+  private onMessageApproved?: (messageId: string) => void;
+  private onMessageRejected?: (messageId: string) => void;
 
   /**
    * Send a message to an agent's queue
@@ -256,14 +258,19 @@ Use approve_message tool to approve or reject this message.`;
       [pendingMessage.targetAgentName]
     );
 
-    // Remove from pending
-    this.pendingMessages.delete(messageId);
-    
     // Notify sender about approval
     if (this.mainAgentId) {
       const approvalNotification = `APPROVED: Your message to ${pendingMessage.targetAgentName} has been approved and sent (ID: ${messageId})`;
       this.sendMessage(pendingMessage.senderId, this.mainAgentId, 'Main Agent', approvalNotification, [pendingMessage.senderName]);
     }
+
+    // Call approval callback
+    if (this.onMessageApproved) {
+      this.onMessageApproved(messageId);
+    }
+
+    // Remove from pending (after callbacks run so listeners can read details)
+    this.pendingMessages.delete(messageId);
 
     return true;
   }
@@ -286,7 +293,12 @@ Use approve_message tool to approve or reject this message.`;
       this.sendMessage(pendingMessage.senderId, this.mainAgentId, 'Main Agent', rejectionNotification, [pendingMessage.senderName]);
     }
 
-    // Remove from pending
+    // Call rejection callback
+    if (this.onMessageRejected) {
+      this.onMessageRejected(messageId);
+    }
+
+    // Remove from pending (after callbacks run so listeners can read details)
     this.pendingMessages.delete(messageId);
 
     return true;
@@ -298,8 +310,33 @@ Use approve_message tool to approve or reject this message.`;
   getPendingMessage(messageId: string): PendingMessage | undefined {
     return this.pendingMessages.get(messageId);
   }
+
+  /**
+   * Set callbacks for message approval/rejection
+   */
+  setApprovalCallbacks(
+    onApproved?: (messageId: string) => void,
+    onRejected?: (messageId: string) => void
+  ) {
+    this.onMessageApproved = onApproved;
+    this.onMessageRejected = onRejected;
+  }
+
+  /**
+   * Restore a pending message that was persisted elsewhere (e.g., after reload)
+   */
+  restorePendingMessage(message: Omit<PendingMessage, 'status'> & { status?: PendingMessage['status'] }) {
+    const existing = this.pendingMessages.get(message.id);
+    if (existing && existing.status === 'pending') {
+      return; // Already present
+    }
+
+    this.pendingMessages.set(message.id, {
+      ...message,
+      status: message.status ?? 'pending',
+    });
+  }
 }
 
 // Singleton instance
 export const messageBus = new MessageBus();
-

@@ -6,14 +6,16 @@ import { useAgentStore } from '@/stores/agent-store';
 import { AgentPanel } from '@/components/agent-panel';
 import { AgentConfigDialog } from '@/components/agent-config-dialog';
 import { ProviderSettingsDialog } from '@/components/provider-settings-dialog';
+import { CommunicationPanel } from '@/components/communication-panel';
 import { ModeToggle } from '@/components/mode-toggle';
 import { Button } from '@/components/ui/button';
-import { AlarmClock, Plus, KeyRound } from 'lucide-react';
+import { AlarmClock, Plus, KeyRound, MessageSquare, Trash2 } from 'lucide-react';
 
 export default function Home() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [communicationPanelOpen, setCommunicationPanelOpen] = useState(false);
   
   // Get state and actions from Zustand store
   const agents = useAgentStore((state) => state.agents);
@@ -75,6 +77,14 @@ export default function Home() {
               <AlarmClock className="h-4 w-4" />
               {autoWakeupEnabled ? 'Auto-Wakeup: ON' : 'Auto-Wakeup: OFF'}
             </Button>
+            <Button 
+              onClick={() => setCommunicationPanelOpen(!communicationPanelOpen)} 
+              variant={communicationPanelOpen ? "default" : "outline"}
+              title={communicationPanelOpen ? "Hide communications" : "Show communications"}
+            >
+              <MessageSquare className="h-4 w-4" />
+              {communicationPanelOpen ? 'Comms: ON' : 'Comms: OFF'}
+            </Button>
             <Button onClick={resetAllAgents} variant="destructive">
               Reset All
             </Button>
@@ -83,7 +93,7 @@ export default function Home() {
       </header>
 
       {/* Agent Panels */}
-      <main className="flex-1 overflow-hidden">
+      <main className={`flex-1 overflow-hidden transition-all duration-300 ${communicationPanelOpen ? 'pr-96' : ''}`}>
         <div className="flex h-full overflow-x-auto gap-px bg-background">
           {agents.map((agent) => (
             <div
@@ -100,6 +110,12 @@ export default function Home() {
           ))}
         </div>
       </main>
+
+      {/* Communication Panel */}
+      <CommunicationPanel
+        isOpen={communicationPanelOpen}
+        onToggle={() => setCommunicationPanelOpen(!communicationPanelOpen)}
+      />
 
       {/* Config Dialog */}
       <AgentConfigDialog

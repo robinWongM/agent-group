@@ -317,6 +317,33 @@ export function AgentPanel({
     }
   }, [agent.id, agent.isMainAgent]);
 
+  // Rehydrate pending approvals after reload so approvals can be processed
+  useEffect(() => {
+    if (!agent.isMainAgent) {
+      return;
+    }
+
+    const store = useAgentStore.getState();
+    const pendingCommunications = store.communications.filter(
+      (comm) => comm.status === 'pending_approval' && comm.pendingMessages?.length
+    );
+
+    pendingCommunications.forEach((comm) => {
+      comm.pendingMessages?.forEach((pending) => {
+        messageBus.restorePendingMessage({
+          id: pending.id,
+          senderId: comm.senderId,
+          senderName: comm.senderName,
+          targetAgentId: pending.targetAgentId,
+          targetAgentName: pending.targetAgentName,
+          message: comm.message,
+          timestamp: pending.timestamp ?? comm.timestamp,
+          status: 'pending',
+        });
+      });
+    });
+  }, [agent.isMainAgent]);
+
   // Initialize main agent ID in message bus when component mounts
   useEffect(() => {
     const agents = useAgentStore.getState().agents;
@@ -324,6 +351,55 @@ export function AgentPanel({
     if (mainAgent) {
       messageBus.setMainAgentId(mainAgent.id);
     }
+  }, []);
+
+  // Set up approval callbacks for message bus
+  useEffect(() => {
+    const handleApproval = (messageId: string) => {
+      // Find the communication that corresponds to this message ID
+      const store = useAgentStore.getState();
+      const pendingMessage = messageBus.getPendingMessage(messageId);
+      
+      if (pendingMessage) {
+        // Find the communication with matching sender, recipient, and message content
+        const matchingComm = store.communications.find(comm =>
+          comm.senderId === pendingMessage.senderId &&
+          comm.recipientIds.includes(pendingMessage.targetAgentId) &&
+          comm.message === pendingMessage.message &&
+          comm.status === 'pending_approval'
+        );
+        
+        if (matchingComm) {
+          store.updateCommunicationStatus(matchingComm.id, 'approved');
+        }
+      }
+    };
+
+    const handleRejection = (messageId: string) => {
+      const pendingMessage = messageBus.getPendingMessage(messageId);
+      
+      if (pendingMessage) {
+        const store = useAgentStore.getState();
+        const matchingComm = store.communications.find(comm =>
+          comm.senderId === pendingMessage.senderId &&
+          comm.recipientIds.includes(pendingMessage.targetAgentId) &&
+          comm.message === pendingMessage.message &&
+          comm.status === 'pending_approval'
+        );
+        
+        if (matchingComm) {
+          store.updateCommunicationStatus(matchingComm.id, 'rejected');
+        }
+      }
+    };
+
+    // Set up callbacks
+    messageBus.setApprovalCallbacks(handleApproval, handleRejection);
+
+    // Cleanup
+    return () => {
+      messageBus.setApprovalCallbacks(undefined, undefined);
+    };
   }, []);
 
   // Auto-wakeup: Check every 5 seconds if there are pending messages and agent is idle

@@ -244,3 +244,28 @@ export interface ToolResultError {
 export type ToolResult = ToolResultSuccess | ToolResultError;
 
 export type AddToolResult = (result: ToolResult) => void;
+
+// ============================================================================
+// Communication Tracking Types
+// ============================================================================
+
+export interface PendingCommunicationMessage {
+  id: string;
+  targetAgentId: string;
+  targetAgentName: string;
+  timestamp: number;
+}
+
+export interface AgentCommunication {
+  id: string;
+  senderId: string;
+  senderName: string;
+  recipientIds: string[];
+  recipientNames: string[];
+  message: string;
+  timestamp: number;
+  toolType: 'send_message_to_agent' | 'send_message_to_all_agents';
+  status: 'sent' | 'pending_approval' | 'approved' | 'rejected';
+  isMainAgentInvolved: boolean;
+  pendingMessages?: PendingCommunicationMessage[];
+}

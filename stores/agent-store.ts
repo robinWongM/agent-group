@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { Agent, AgentConfig, AgentModelSelection } from '@/lib/types';
+import { Agent, AgentConfig, AgentModelSelection, AgentCommunication } from '@/lib/types';
 import { generateShortId } from '@/lib/utils';
 import type { UIMessage } from 'ai';
 import { useProviderStore } from './provider-store';
@@ -9,6 +9,7 @@ interface AgentStore {
   agents: Agent[];
   mounted: boolean;
   autoWakeupEnabled: boolean;
+  communications: AgentCommunication[];
   
   // Actions
   setMounted: (mounted: boolean) => void;
@@ -23,6 +24,11 @@ interface AgentStore {
   createSubAgent: (name: string, systemPrompt: string, modelSelection?: AgentModelSelection | null) => Agent;
   deleteSubAgent: (agentId: string) => void;
   getAgentById: (agentId: string) => Agent | undefined;
+  
+  // Communication tracking actions
+  addCommunication: (communication: AgentCommunication) => void;
+  updateCommunicationStatus: (communicationId: string, status: AgentCommunication['status']) => void;
+  clearCommunications: () => void;
 }
 
 const resolveDefaultModelSelection = (): AgentModelSelection | null => {
@@ -115,6 +121,7 @@ export const useAgentStore = create<AgentStore>()(
           agents: [],
           mounted: false,
           autoWakeupEnabled: true, // Default to enabled
+          communications: [], // Track all agent communications
 
           setMounted: (mounted: boolean) => set({ mounted }),
 
@@ -229,12 +236,37 @@ You can communicate freely with the Main Agent, but messages to other sub-agents
         const { agents } = get();
         return agents.find(a => a.id === agentId);
       },
+      
+      addCommunication: (communication: AgentCommunication) => {
+        const { communications } = get();
+        set({ communications: [...communications, communication] });
+      },
+      
+      updateCommunicationStatus: (communicationId: string, status: AgentCommunication['status']) => {
+        const { communications } = get();
+        set({
+          communications: communications.map(comm =>
+            comm.id === communicationId
+              ? {
+                  ...comm,
+                  status,
+                  pendingMessages: status === 'pending_approval' ? comm.pendingMessages : undefined,
+                }
+              : comm
+          ),
+        });
+      },
+      
+      clearCommunications: () => {
+        set({ communications: [] });
+      },
         }),
         {
           name: 'agent-group-storage',
           partialize: (state) => ({ 
             agents: state.agents,
             autoWakeupEnabled: state.autoWakeupEnabled,
+            communications: state.communications,
           }),
         }
       )
