@@ -9,7 +9,7 @@ import { ProviderSettingsDialog } from '@/components/provider-settings-dialog';
 import { CommunicationPanel } from '@/components/communication-panel';
 import { ModeToggle } from '@/components/mode-toggle';
 import { Button } from '@/components/ui/button';
-import { AlarmClock, Plus, KeyRound, MessageSquare, Trash2 } from 'lucide-react';
+import { AlarmClock, Plus, KeyRound, MessageSquare } from 'lucide-react';
 
 export default function Home() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);

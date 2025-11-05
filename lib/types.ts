@@ -249,10 +249,14 @@ export type AddToolResult = (result: ToolResult) => void;
 // Communication Tracking Types
 // ============================================================================
 
+export interface PendingCommunicationRecipient {
+  id: string;
+  name: string;
+}
+
 export interface PendingCommunicationMessage {
   id: string;
-  targetAgentId: string;
-  targetAgentName: string;
+  recipients: PendingCommunicationRecipient[];
   timestamp: number;
 }
 

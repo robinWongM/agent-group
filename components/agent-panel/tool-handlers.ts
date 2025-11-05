@@ -137,8 +137,10 @@ const restorePendingMessageFromStore = (messageId: string): boolean => {
     id: pendingMessage.id,
     senderId: pendingCommunication.senderId,
     senderName: pendingCommunication.senderName,
-    targetAgentId: pendingMessage.targetAgentId,
-    targetAgentName: pendingMessage.targetAgentName,
+    recipients: pendingMessage.recipients.map((recipient) => ({
+      id: recipient.id,
+      name: recipient.name,
+    })),
     message: pendingCommunication.message,
     timestamp: pendingMessage.timestamp ?? pendingCommunication.timestamp,
     status: 'pending',
@@ -238,36 +240,37 @@ export const handleSendMessageToAgent = (
         output: {
           success: successCount > 0,
           message: resultMessage,
-          timestamp: Date.now(),
           targetAgents: successfulAgents,
           failedAgents: failedCount > 0 ? failedAgents : undefined,
         },
       });
     } else {
       // Sub-agent to sub-agent communication - requires approval
-      const messageIds: string[] = [];
-      const pendingDetails: PendingCommunicationMessage[] = [];
-      
-      for (const targetAgent of validTargets) {
-        const messageId = messageBus.submitMessageForApproval(
-          currentAgentId,
-          currentAgentName,
-          targetAgent.id,
-          targetAgent.name,
-          message
-        );
-        messageIds.push(messageId);
+      const pendingMessage = messageBus.submitMessagesForApproval(
+        currentAgentId,
+        currentAgentName,
+        validTargets.map((targetAgent) => ({
+          id: targetAgent.id,
+          name: targetAgent.name,
+        })),
+        message
+      );
 
-        const pendingMessage = messageBus.getPendingMessage(messageId);
-        if (pendingMessage) {
-          pendingDetails.push({
-            id: pendingMessage.id,
-            targetAgentId: pendingMessage.targetAgentId,
-            targetAgentName: pendingMessage.targetAgentName,
-            timestamp: pendingMessage.timestamp,
-          });
-        }
+      if (!pendingMessage) {
+        throw new Error('Failed to queue message for approval');
       }
+
+      const messageId = pendingMessage.id;
+      const pendingDetails: PendingCommunicationMessage[] = [
+        {
+          id: pendingMessage.id,
+          recipients: pendingMessage.recipients.map((recipient) => ({
+            id: recipient.id,
+            name: recipient.name,
+          })),
+          timestamp: pendingMessage.timestamp,
+        },
+      ];
 
       // Track the communication as pending approval
       trackCommunication(
@@ -287,9 +290,8 @@ export const handleSendMessageToAgent = (
         toolCallId,
         output: {
           success: true,
-          message: `Your message has been submitted to the Main Agent for approval. Message IDs: ${messageIds.join(', ')}. The Main Agent will review and either approve or reject your message.`,
-          timestamp: Date.now(),
-          pendingMessageIds: messageIds,
+          message: `Your message has been submitted to the Main Agent for approval. Message ID: ${messageId}. The Main Agent will review and either approve or reject your message.`,
+          pendingMessageIds: [messageId],
         },
       });
     }
@@ -348,36 +350,37 @@ export const handleSendMessageToAllAgents = (
           success: successCount > 0,
           message: resultMessage,
           targetAgents: successfulAgents,
-          timestamp: Date.now(),
           failedAgents: failedCount > 0 ? failedAgents : undefined,
         },
       });
       return;
     }
 
-    const pendingMessageIds: string[] = [];
-    const pendingDetails: PendingCommunicationMessage[] = [];
+    const pendingMessage = messageBus.submitMessagesForApproval(
+      currentAgentId,
+      currentAgentName,
+      validTargets.map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+      })),
+      message
+    );
 
-    for (const targetAgent of validTargets) {
-      const messageId = messageBus.submitMessageForApproval(
-        currentAgentId,
-        currentAgentName,
-        targetAgent.id,
-        targetAgent.name,
-        message
-      );
-      pendingMessageIds.push(messageId);
-
-      const pendingMessage = messageBus.getPendingMessage(messageId);
-      if (pendingMessage) {
-        pendingDetails.push({
-          id: pendingMessage.id,
-          targetAgentId: pendingMessage.targetAgentId,
-          targetAgentName: pendingMessage.targetAgentName,
-          timestamp: pendingMessage.timestamp,
-        });
-      }
+    if (!pendingMessage) {
+      throw new Error('Failed to queue broadcast for approval');
     }
+
+    const pendingMessageIds = [pendingMessage.id];
+    const pendingDetails: PendingCommunicationMessage[] = [
+      {
+        id: pendingMessage.id,
+        recipients: pendingMessage.recipients.map((recipient) => ({
+          id: recipient.id,
+          name: recipient.name,
+        })),
+        timestamp: pendingMessage.timestamp,
+      },
+    ];
 
     trackCommunication(
       currentAgentId,
@@ -396,8 +399,7 @@ export const handleSendMessageToAllAgents = (
       toolCallId,
       output: {
         success: true,
-        message: `Broadcast submitted to the Main Agent for approval. Message IDs: ${pendingMessageIds.join(', ')}.`,
-        timestamp: Date.now(),
+        message: `Broadcast submitted to the Main Agent for approval. Message ID: ${pendingMessageIds[0]}.`,
         pendingMessageIds,
       },
     });
@@ -445,7 +447,6 @@ export const handlePollMessages = async (
             from: msg.senderName,
             to: msg.recipientNames,
             content: msg.message,
-            timestamp: msg.timestamp,
           })),
         },
       });

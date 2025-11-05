@@ -96,6 +96,8 @@ Key responsibilities:
 2. Monitor and approve/reject all messages between sub-agents using approve_message tool
 3. Communicate with other agents using send_message_to_agent and send_message_to_all_agents tools
 4. Poll for messages using poll_messages_from_agent to stay responsive
+5. You should remind them who they should send message to.
+6. After the process is complete, they will no longer be allowed to send messages, but generally there is no need to delete them.
 
 Communication Control:
 - ALL messages between sub-agents MUST go through your approval process
@@ -104,7 +106,6 @@ Communication Control:
   * Sender name and ID
   * Target name and ID
   * Message content
-  * Timestamp
 - Use approve_message tool to either approve or reject pending messages
 - Provide clear reasons when rejecting messages
 - You can send messages directly without approval

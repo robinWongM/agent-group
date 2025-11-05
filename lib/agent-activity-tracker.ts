@@ -113,7 +113,7 @@ class AgentActivityTracker {
     }
 
     const reminderMessage =
-      '<system-reminder>目前所有的 Agent 都处于阻塞状态，因此我需要唤醒你。如果你此时调用 poll_messages_from_agent 工具，就会导致死锁，因此你需要确定为什么会导致这个死锁，如何解决来让我们的流程能进行下去</system-reminder>';
+      '<system-reminder>目前所有的 Agent 都处于阻塞状态，因此我需要唤醒你。如果你此时调用 poll_messages_from_agent 工具，就会导致死锁，因此你需要确定为什么会导致这个死锁，如何解决来让我们的流程能进行下去。（有一种常见情况是，子 Agent 没有调用发消息工具来进行发消息，这时则应该提醒子 Agent）</system-reminder>';
 
     messageBus.sendMessage(
       mainAgentId,

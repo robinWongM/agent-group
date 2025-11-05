@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Trash2 } from 'lucide-react';
-import type { LlmProviderConfig } from '@/lib/types';
+import type { LlmProviderConfig, ProviderModelOption } from '@/lib/types';
 import { ProviderForm } from './provider-form';
 import { ApiKeySection } from './api-key-section';
 import { ModelsSection } from './models-section';
@@ -16,7 +16,7 @@ interface ProviderCardProps {
   onSetApiKey: () => void;
   onClearApiKey: () => void;
   onAddModel: () => void;
-  onUpdateModel: (modelId: string, updates: any) => void;
+  onUpdateModel: (modelId: string, updates: Partial<ProviderModelOption>) => void;
   onRemoveModel: (modelId: string) => void;
   onSetDefaultModel: (modelId: string) => void;
 }

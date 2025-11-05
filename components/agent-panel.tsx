@@ -347,8 +347,10 @@ export function AgentPanel({
           id: pending.id,
           senderId: comm.senderId,
           senderName: comm.senderName,
-          targetAgentId: pending.targetAgentId,
-          targetAgentName: pending.targetAgentName,
+          recipients: pending.recipients.map((recipient) => ({
+            id: recipient.id,
+            name: recipient.name,
+          })),
           message: comm.message,
           timestamp: pending.timestamp ?? comm.timestamp,
           status: 'pending',
@@ -371,38 +373,27 @@ export function AgentPanel({
     const handleApproval = (messageId: string) => {
       // Find the communication that corresponds to this message ID
       const store = useAgentStore.getState();
-      const pendingMessage = messageBus.getPendingMessage(messageId);
-      
-      if (pendingMessage) {
-        // Find the communication with matching sender, recipient, and message content
-        const matchingComm = store.communications.find(comm =>
-          comm.senderId === pendingMessage.senderId &&
-          comm.recipientIds.includes(pendingMessage.targetAgentId) &&
-          comm.message === pendingMessage.message &&
-          comm.status === 'pending_approval'
-        );
-        
-        if (matchingComm) {
-          store.updateCommunicationStatus(matchingComm.id, 'approved');
-        }
+      const matchingComm = store.communications.find(
+        (comm) =>
+          comm.status === 'pending_approval' &&
+          comm.pendingMessages?.some((pending) => pending.id === messageId)
+      );
+
+      if (matchingComm) {
+        store.updateCommunicationStatus(matchingComm.id, 'approved');
       }
     };
 
     const handleRejection = (messageId: string) => {
-      const pendingMessage = messageBus.getPendingMessage(messageId);
-      
-      if (pendingMessage) {
-        const store = useAgentStore.getState();
-        const matchingComm = store.communications.find(comm =>
-          comm.senderId === pendingMessage.senderId &&
-          comm.recipientIds.includes(pendingMessage.targetAgentId) &&
-          comm.message === pendingMessage.message &&
-          comm.status === 'pending_approval'
-        );
-        
-        if (matchingComm) {
-          store.updateCommunicationStatus(matchingComm.id, 'rejected');
-        }
+      const store = useAgentStore.getState();
+      const matchingComm = store.communications.find(
+        (comm) =>
+          comm.status === 'pending_approval' &&
+          comm.pendingMessages?.some((pending) => pending.id === messageId)
+      );
+
+      if (matchingComm) {
+        store.updateCommunicationStatus(matchingComm.id, 'rejected');
       }
     };
 
