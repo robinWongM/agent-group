@@ -16,6 +16,7 @@ interface AgentStore {
   setAutoWakeupEnabled: (enabled: boolean) => void;
   initializeDefaultAgent: () => void;
   addAgent: () => void;
+  addUserAgent: () => void; // 新增：添加用户Agent
   deleteAgent: (agentId: string) => void;
   updateAgentConfig: (agentId: string, config: AgentConfig) => void;
   updateAgentMessages: (agentId: string, messages: UIMessage[]) => void;
@@ -64,11 +65,13 @@ const createAgent = ({
   name,
   systemPrompt,
   isMainAgent,
+  isUserAgent = false,
   modelSelection,
 }: {
   name: string;
   systemPrompt: string;
   isMainAgent: boolean;
+  isUserAgent?: boolean;
   modelSelection?: AgentModelSelection | null;
 }): Agent => {
   return {
@@ -77,6 +80,7 @@ const createAgent = ({
     systemPrompt,
     messages: [],
     isMainAgent,
+    isUserAgent,
     providerId: modelSelection?.providerId ?? null,
     modelId: modelSelection?.modelId ?? null,
     subAgentModelStrategy: 'inherit',
@@ -157,6 +161,31 @@ You can communicate freely with the Main Agent, but messages to other sub-agents
         set({ agents: [...agents, newAgent] });
       },
 
+      addUserAgent: () => {
+        const { agents } = get();
+        // 计算当前用户Agent的数量
+        const userAgentCount = agents.filter(agent => agent.isUserAgent).length;
+        
+        const newUserAgent = createAgent({
+          name: `User ${userAgentCount + 1}`,
+          systemPrompt: `You are User Agent ${userAgentCount + 1}. You represent a human user in this multi-agent system.
+
+Important Communication Rules:
+- ALL your messages to other agents MUST be approved by the Main Agent first
+- When you send a message to another agent, it will be submitted for approval
+- The Main Agent will review your message and either approve or reject it
+- You will receive notification about the approval decision
+- You can receive messages from any agent without approval
+- You can communicate freely with the Main Agent, but messages to other sub-agents require approval
+
+Note: As a user agent, you are not subject to deadlock detection and can stop at any time.`,
+          isMainAgent: false,
+          isUserAgent: true,
+          modelSelection: null, // 用户Agent不需要模型配置
+        });
+        set({ agents: [...agents, newUserAgent] });
+      },
+
       deleteAgent: (agentId: string) => {
         const { agents } = get();
         const agent = agents.find(a => a.id === agentId);
@@ -165,6 +194,8 @@ You can communicate freely with the Main Agent, but messages to other sub-agents
           alert('Cannot delete the main agent');
           return;
         }
+        
+        // 移除了对用户Agent删除的限制
         
         if (agents.length === 1) {
           alert('You must have at least one agent');

@@ -38,6 +38,8 @@ export function AgentPanel({
   onClearContext,
 }: AgentPanelProps) {
   const [input, setInput] = useState('');
+  // 为用户Agent添加目标选择状态
+  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
 
   // Get functions from Zustand store
   const updateAgentMessages = useAgentStore((state) => state.updateAgentMessages);
@@ -48,6 +50,24 @@ export function AgentPanel({
   const provider = useProviderStore((state) =>
     agent.providerId ? state.providers.find((item) => item.id === agent.providerId) : undefined
   );
+
+  // 用户Agent不需要provider配置
+  const isUserAgent = agent.isUserAgent || false;
+
+  // 当组件挂载或可用Agent变化时，为用户Agent设置默认目标
+  useEffect(() => {
+    if (isUserAgent && selectedTargetIds.length === 0) {
+      const { agents } = useAgentStore.getState();
+      const otherAgents = agents.filter(a => a.id !== agent.id);
+      const mainAgent = otherAgents.find(a => a.isMainAgent);
+      
+      if (mainAgent) {
+        setSelectedTargetIds([mainAgent.id]);
+      } else if (otherAgents.length > 0) {
+        setSelectedTargetIds([otherAgents[0].id]);
+      }
+    }
+  }, [isUserAgent, selectedTargetIds.length, agent.id]);
   const { apiKey: decryptedApiKey, loading: apiKeyLoading, error: apiKeyError } = useDecryptedApiKey(
     agent.providerId
   );
@@ -73,6 +93,11 @@ export function AgentPanel({
   }, [provider, agent.modelId, decryptedApiKey]);
 
   const disabledReason = useMemo(() => {
+    // 用户Agent不需要provider配置
+    if (isUserAgent) {
+      return null;
+    }
+
     if (!provider) {
       return 'Select an LLM provider in the agent settings.';
     }
@@ -99,7 +124,7 @@ export function AgentPanel({
     }
 
     return null;
-  }, [provider, agent.modelId, decryptedApiKey, apiKeyLoading, apiKeyError]);
+  }, [provider, agent.modelId, decryptedApiKey, apiKeyLoading, apiKeyError, isUserAgent]);
 
   const configurationErrorMessage = useMemo(() => {
     if (!disabledReason) return null;
@@ -131,16 +156,25 @@ export function AgentPanel({
   const transportBodyRef = useRef(transportBody);
   transportBodyRef.current = transportBody;
 
+  // 用户Agent不需要chat transport
   const chatTransport = useMemo(
     () =>
-      new DefaultChatTransport({
-        api: '/api/chat',
-        body: () => transportBodyRef.current,
-      }),
-    [] // Empty deps - transport instance stays the same, but body function reads current ref value
+      isUserAgent 
+        ? null 
+        : new DefaultChatTransport({
+            api: '/api/chat',
+            body: () => transportBodyRef.current,
+          }),
+    [isUserAgent]
   );
 
-  const { messages, sendMessage, status, error, addToolResult, stop, setMessages } = useChat({
+  // 为用户Agent创建虚拟的sendMessage函数
+  const virtualSendMessage = useCallback(() => {
+    // 用户Agent不需要实际的sendMessage，只记录日志
+    console.log(`[User Agent ${agent.name}] Message send attempted (virtual)`);
+  }, [isUserAgent, agent.name]);
+
+  const { messages, sendMessage: originalSendMessage, status, error, addToolResult, stop, setMessages } = useChat({
     id: agent.id,
     messages: initialMessages, // Initialize with persisted messages
     transport: chatTransport,
@@ -154,6 +188,11 @@ export function AgentPanel({
 
     // Client-side tool execution
     async onToolCall({ toolCall }) {
+      // 用户Agent不执行工具调用
+      if (isUserAgent) {
+        return;
+      }
+
       // Skip dynamic tools
       if (toolCall.dynamic) {
         return;
@@ -245,7 +284,83 @@ export function AgentPanel({
     const hasText = Boolean(message.text);
     if (!hasText) return;
 
-    sendMessage({ text: message.text! });
+    // 如果是用户Agent，直接发送消息到消息总线
+    if (isUserAgent) {
+      // 获取所有其他Agent
+      const { agents } = useAgentStore.getState();
+      const otherAgents = agents.filter(a => a.id !== agent.id);
+      
+      if (otherAgents.length === 0) {
+        alert('No other agents available to communicate with');
+        return;
+      }
+
+      // 检查是否选择了目标
+      if (selectedTargetIds.length === 0) {
+        alert('Please select at least one target agent');
+        return;
+      }
+
+      // 找到所有选中的目标Agent
+      const targetAgents = otherAgents.filter(a => selectedTargetIds.includes(a.id));
+      
+      if (targetAgents.length > 0) {
+        // 检查是否包含主Agent
+        const mainAgent = targetAgents.find(a => a.isMainAgent);
+        const nonMainAgents = targetAgents.filter(a => !a.isMainAgent);
+        
+        // 添加到消息列表
+        const targetNames = targetAgents.map(a => a.name).join(', ');
+        const newMessage = {
+          id: generateId(),
+          role: 'user' as const,
+          parts: [
+            {
+              type: 'text' as const,
+              text: `To ${targetNames}: ${message.text!}`,
+            },
+          ],
+          createdAt: new Date(),
+        };
+        // 更新store中的消息
+        updateAgentMessages(agent.id, [...agent.messages, newMessage]);
+        // 同时更新当前显示的消息
+        setMessages([...messages, newMessage]);
+        
+        // 如果有主Agent作为目标，直接发送给主Agent（不需要批准）
+        if (mainAgent) {
+          messageBus.sendMessage(
+            mainAgent.id,
+            agent.id,
+            agent.name,
+            message.text!,
+            [mainAgent.name] // 应该是接收者的名字，不是发送者的名字
+          );
+        }
+        
+        // 如果有非主Agent作为目标，需要批准
+        if (nonMainAgents.length > 0) {
+          const targetAgentInfos = nonMainAgents.map(a => ({
+            id: a.id,
+            name: a.name,
+          }));
+          
+          // 使用submitMessagesForApproval方法支持多目标
+          messageBus.submitMessagesForApproval(
+            agent.id,
+            agent.name,
+            targetAgentInfos,
+            message.text!
+          );
+        }
+        
+        // User Agent发送消息后，切换为终止状态（idle）
+        agentActivityTracker.updateBaseState(agent.id, 'idle');
+      }
+    } else {
+      (originalSendMessage || virtualSendMessage)({ text: message.text! });
+    }
+    
     setInput('');
   };
 
@@ -306,15 +421,57 @@ export function AgentPanel({
         },
       ];
 
-      // Add the messages and trigger automatic continuation
-      setMessages(newMessages);
-      
-      // Add tool result
-      addToolResult({
-        tool: 'poll_messages_from_agent',
-        toolCallId,
-        output: toolResultData,
-      });
+      // For user agents, display messages in a similar way to other agents
+      if (isUserAgent) {
+        // User Agent接收消息时，切换为输出状态（generating）并保持
+        agentActivityTracker.updateBaseState(agent.id, 'generating');
+        
+        // Create a message showing poll results
+        const pollResultMessage = {
+          id: generateId(),
+          role: 'assistant' as const,
+          parts: [
+            {
+              type: 'tool-poll_messages_from_agent' as const,
+              toolCallId,
+              state: 'output-available' as const,
+              input: { timeoutSeconds: 0 },
+              output: toolResultData,
+            },
+          ],
+          createdAt: new Date(),
+        };
+        
+        // Also add individual messages for better readability
+        // 过滤掉来自主Agent的批准通知，用户Agent不需要看到这些
+        const filteredMessages = pendingMessages.filter(msg => 
+          !(msg.senderName === 'Main Agent' && msg.message.includes('APPROVED: Your message to') && msg.message.includes('has been approved and sent'))
+        );
+        
+        const individualMessages = filteredMessages.map(msg => ({
+          id: generateId(),
+          role: 'assistant' as const,
+          parts: [
+            {
+              type: 'text' as const,
+              text: `[From ${msg.senderName}]: ${msg.message}`,
+            },
+          ],
+          createdAt: new Date(msg.timestamp),
+        }));
+        
+        setMessages([...messages, pollResultMessage, ...individualMessages]);
+      } else {
+        // Add the messages and trigger automatic continuation
+        setMessages(newMessages);
+        
+        // Add tool result
+        addToolResult({
+          tool: 'poll_messages_from_agent',
+          toolCallId,
+          output: toolResultData,
+        });
+      }
     } catch (error) {
       console.error(`[Wakeup] Error for ${agent.name}:`, error);
     }
@@ -449,6 +606,13 @@ export function AgentPanel({
         status={status}
         isLoading={isLoading}
         disabledReason={disabledReason}
+        // 为用户Agent提供目标选择功能
+        availableAgents={isUserAgent ? (() => {
+          const { agents } = useAgentStore.getState();
+          return agents.filter(a => a.id !== agent.id);
+        })() : undefined}
+        selectedTargetIds={selectedTargetIds}
+        onTargetChange={setSelectedTargetIds}
       />
     </Card>
   );

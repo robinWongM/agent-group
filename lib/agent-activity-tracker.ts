@@ -88,6 +88,7 @@ class AgentActivityTracker {
       return;
     }
 
+    // 排除主Agent（但包括用户Agent）
     const otherAgents = agents.filter((agent) => agent.id !== mainAgent.id);
     const allOthersStalled = otherAgents.every((agent) => {
       const record = this.agentStates.get(agent.id);
@@ -97,6 +98,12 @@ class AgentActivityTracker {
 
       return record.effectiveState === 'polling' || record.effectiveState === 'idle';
     });
+
+    // 如果没有其他Agent，则不检查死锁
+    if (otherAgents.length === 0) {
+      this.reminderSent = false;
+      return;
+    }
 
     if (!allOthersStalled) {
       this.reminderSent = false;

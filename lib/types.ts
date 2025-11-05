@@ -37,6 +37,7 @@ export interface Agent {
   systemPrompt: string;
   messages: UIMessage[];
   isMainAgent: boolean;
+  isUserAgent?: boolean; // 新增：标识是否为用户Agent
   providerId?: string | null;
   modelId?: string | null;
   subAgentModelStrategy?: SubAgentModelStrategy;

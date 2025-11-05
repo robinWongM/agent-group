@@ -9,7 +9,7 @@ import { ProviderSettingsDialog } from '@/components/provider-settings-dialog';
 import { CommunicationPanel } from '@/components/communication-panel';
 import { ModeToggle } from '@/components/mode-toggle';
 import { Button } from '@/components/ui/button';
-import { AlarmClock, Plus, KeyRound, MessageSquare } from 'lucide-react';
+import { AlarmClock, Plus, KeyRound, MessageSquare, User } from 'lucide-react';
 
 export default function Home() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -25,6 +25,7 @@ export default function Home() {
   const setAutoWakeupEnabled = useAgentStore((state) => state.setAutoWakeupEnabled);
   const initializeDefaultAgent = useAgentStore((state) => state.initializeDefaultAgent);
   const addAgent = useAgentStore((state) => state.addAgent);
+  const addUserAgent = useAgentStore((state) => state.addUserAgent);
   const deleteAgent = useAgentStore((state) => state.deleteAgent);
   const updateAgentConfig = useAgentStore((state) => state.updateAgentConfig);
   const clearAgentContext = useAgentStore((state) => state.clearAgentContext);
@@ -65,6 +66,9 @@ export default function Home() {
           <div className="flex gap-2 items-center">
             <Button onClick={() => setProviderDialogOpen(true)} variant="outline">
               <KeyRound className="h-4 w-4" /> Providers
+            </Button>
+            <Button onClick={addUserAgent} variant="outline">
+              <User className="h-4 w-4" /> Add User
             </Button>
             <Button onClick={addAgent} variant="outline">
               <Plus className="h-4 w-4" /> Add Agent
