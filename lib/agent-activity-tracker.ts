@@ -1,11 +1,21 @@
 import { messageBus } from '@/lib/message-bus';
 import { useAgentStore } from '@/stores/agent-store';
 
+// Base state reflects the agent's intrinsic activity driven by generation/IO:
+// - 'idle': not actively generating
+// - 'generating': actively producing/handling content
+// For the User Agent, we treat "receiving/reading" as generating to avoid false deadlocks.
 type BaseAgentState = 'idle' | 'generating';
+
+// Effective state overlays the "polling" edge when the agent is explicitly
+// waiting for messages (via poll tool), regardless of base activity.
+// This separation lets different subsystems set base vs polling without
+// stomping on each other, and deadlock detection relies on the effective state.
 type EffectiveAgentState = BaseAgentState | 'polling';
 
 interface AgentStateRecord {
   isMainAgent: boolean;
+  isUserAgent: boolean;
   baseState: BaseAgentState;
   effectiveState: EffectiveAgentState;
   isPolling: boolean;
@@ -14,18 +24,40 @@ interface AgentStateRecord {
 class AgentActivityTracker {
   private agentStates = new Map<string, AgentStateRecord>();
   private reminderSent = false;
+  private initialized = false;
+  // Grace window after an agent enters polling to avoid transient false positives
+  private pollGraceUntil = new Map<string, number>();
 
-  registerAgent(agentId: string, isMainAgent: boolean) {
+  // Register an agent. For User Agent, initialize as generating so main agent
+  // polling doesn't immediately consider it stalled before it reacts to messages.
+  registerAgent(agentId: string, isMainAgent: boolean, isUserAgent: boolean = false) {
+    // Lazy wire up message bus callback once
+    if (!this.initialized) {
+      messageBus.setOnMessageQueued((targetAgentId) => {
+        const record = this.agentStates.get(targetAgentId);
+        if (!record) return;
+        // 用户Agent在收到消息时应切换为 generating，且结束 poll
+        if (record.isUserAgent) {
+          record.baseState = 'generating';
+          record.isPolling = false;
+          this.refreshEffectiveState(targetAgentId, record);
+        }
+      });
+      this.initialized = true;
+    }
     const existing = this.agentStates.get(agentId);
     if (existing) {
       existing.isMainAgent = isMainAgent;
+      existing.isUserAgent = isUserAgent;
       return;
     }
 
     this.agentStates.set(agentId, {
       isMainAgent,
-      baseState: 'idle',
-      effectiveState: 'idle',
+      isUserAgent,
+      // 用户Agent初始为 generating 状态；其它Agent初始为 idle
+      baseState: isUserAgent ? 'generating' : 'idle',
+      effectiveState: isUserAgent ? 'generating' : 'idle',
       isPolling: false,
     });
 
@@ -55,9 +87,16 @@ class AgentActivityTracker {
     }
 
     record.isPolling = isPolling;
+    // Apply a short grace period when entering polling to avoid race-based deadlock warnings
+    if (isPolling) {
+      this.pollGraceUntil.set(agentId, Date.now() + 300);
+    } else {
+      this.pollGraceUntil.delete(agentId);
+    }
     this.refreshEffectiveState(agentId, record);
   }
 
+  // Compute the effective state: if polling, it takes precedence over base.
   private refreshEffectiveState(agentId: string, record: AgentStateRecord) {
     const nextState: EffectiveAgentState = record.isPolling ? 'polling' : record.baseState;
 
@@ -71,6 +110,7 @@ class AgentActivityTracker {
 
   private checkForDeadlock() {
     const { agents } = useAgentStore.getState();
+    console.log("dead lock not happen:", structuredClone([ ...this.agentStates.entries() ]));
     if (!agents.length) {
       this.reminderSent = false;
       return;
@@ -88,7 +128,14 @@ class AgentActivityTracker {
       return;
     }
 
-    // 排除主Agent（但包括用户Agent）
+    // Skip detection during the short grace period after main enters polling
+    const graceUntil = this.pollGraceUntil.get(mainAgent.id) ?? 0;
+    if (Date.now() < graceUntil) {
+      this.reminderSent = false;
+      return;
+    }
+
+    // 排除主Agent，其它Agent（包括用户Agent）参与死锁检测
     const otherAgents = agents.filter((agent) => agent.id !== mainAgent.id);
     const allOthersStalled = otherAgents.every((agent) => {
       const record = this.agentStates.get(agent.id);
@@ -110,6 +157,13 @@ class AgentActivityTracker {
       return;
     }
 
+    // If there are any queued messages for any agent (especially main), progress is possible -> no deadlock
+    const anyQueued = agents.some((a) => messageBus.getQueueLength(a.id) > 0);
+    if (anyQueued) {
+      this.reminderSent = false;
+      return;
+    }
+
     if (this.reminderSent) {
       return;
     }
@@ -119,6 +173,7 @@ class AgentActivityTracker {
       return;
     }
 
+    console.log(`dead lock happen`, structuredClone([ ...this.agentStates.entries() ]));
     const reminderMessage =
       '<system-reminder>目前所有的 Agent 都处于阻塞状态，因此我需要唤醒你。如果你此时调用 poll_messages_from_agent 工具，就会导致死锁，因此你需要确定为什么会导致这个死锁，如何解决来让我们的流程能进行下去。（有一种常见情况是，子 Agent 没有调用发消息工具来进行发消息，这时则应该提醒子 Agent）</system-reminder>';
 

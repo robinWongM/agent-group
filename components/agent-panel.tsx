@@ -259,16 +259,20 @@ export function AgentPanel({
   });
 
   useEffect(() => {
-    agentActivityTracker.registerAgent(agent.id, agent.isMainAgent);
+    agentActivityTracker.registerAgent(agent.id, agent.isMainAgent, isUserAgent);
     return () => {
       agentActivityTracker.unregisterAgent(agent.id);
     };
-  }, [agent.id, agent.isMainAgent]);
+  }, [agent.id, agent.isMainAgent, isUserAgent]);
 
   useEffect(() => {
+    // 用户Agent的状态由自定义逻辑管理，不受 useChat 的状态影响
+    if (isUserAgent) {
+      return;
+    }
     const isGenerating = status === 'streaming' || status === 'submitted';
     agentActivityTracker.updateBaseState(agent.id, isGenerating ? 'generating' : 'idle');
-  }, [agent.id, status]);
+  }, [agent.id, status, isUserAgent]);
 
   const handleSubmit = (message: PromptInputMessage) => {
     if (disabledReason) {
@@ -354,8 +358,8 @@ export function AgentPanel({
           );
         }
         
-        // User Agent发送消息后，切换为终止状态（idle）
-        agentActivityTracker.updateBaseState(agent.id, 'idle');
+        // User Agent 发送消息后切换为 poll 状态，等待回复
+        agentActivityTracker.setPolling(agent.id, true);
       }
     } else {
       (originalSendMessage || virtualSendMessage)({ text: message.text! });
@@ -423,8 +427,9 @@ export function AgentPanel({
 
       // For user agents, display messages in a similar way to other agents
       if (isUserAgent) {
-        // User Agent接收消息时，切换为输出状态（generating）并保持
+        // User Agent 接收消息时：切换为 generating，并结束 poll
         agentActivityTracker.updateBaseState(agent.id, 'generating');
+        agentActivityTracker.setPolling(agent.id, false);
         
         // Create a message showing poll results
         const pollResultMessage = {

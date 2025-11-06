@@ -41,6 +41,7 @@ class MessageBus {
   private mainAgentId?: string;
   private onMessageApproved?: (messageId: string) => void;
   private onMessageRejected?: (messageId: string) => void;
+  private onMessageQueued?: (targetAgentId: string, message: QueuedMessage) => void;
   
   private generateMessageId() {
     return `msg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -64,6 +65,16 @@ class MessageBus {
       recipientNames,
     };
     this.messageQueues.get(targetAgentId)!.push(queuedMessage);
+
+    // Notify listeners that a message has been queued
+    if (this.onMessageQueued) {
+      try {
+        this.onMessageQueued(targetAgentId, queuedMessage);
+      } catch (err) {
+        // Swallow callback errors to avoid breaking message flow
+        console.error('[MessageBus] onMessageQueued callback error:', err);
+      }
+    }
 
     // If there's a pending receiver, resolve it immediately
     const pendingReceiver = this.pendingReceivers.get(targetAgentId);
@@ -377,6 +388,13 @@ Use approve_message tool to approve or reject this message.`;
   ) {
     this.onMessageApproved = onApproved;
     this.onMessageRejected = onRejected;
+  }
+
+  /**
+   * Set callback when any message is queued to an agent.
+   */
+  setOnMessageQueued(callback?: (targetAgentId: string, message: QueuedMessage) => void) {
+    this.onMessageQueued = callback;
   }
 
   /**
