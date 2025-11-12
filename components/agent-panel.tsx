@@ -326,10 +326,10 @@ export function AgentPanel({
           ],
           createdAt: new Date(),
         };
-        // 更新store中的消息
-        updateAgentMessages(agent.id, [...agent.messages, newMessage]);
-        // 同时更新当前显示的消息
-        setMessages([...messages, newMessage]);
+        // 统一依据当前会话消息更新显示与持久化，避免刷新后丢失
+        const updatedMessages = [...messages, newMessage];
+        setMessages(updatedMessages);
+        updateAgentMessages(agent.id, updatedMessages);
         
         // 如果有主Agent作为目标，直接发送给主Agent（不需要批准）
         if (mainAgent) {
@@ -447,25 +447,25 @@ export function AgentPanel({
           createdAt: new Date(),
         };
         
-        // Also add individual messages for better readability
-        // 过滤掉来自主Agent的批准通知，用户Agent不需要看到这些
-        const filteredMessages = pendingMessages.filter(msg => 
-          !(msg.senderName === 'Main Agent' && msg.message.includes('APPROVED: Your message to') && msg.message.includes('has been approved and sent'))
-        );
-        
-        const individualMessages = filteredMessages.map(msg => ({
+        // Also add individual messages for better readability（展示所有发给用户的消息）
+        const individualMessages = pendingMessages.map(msg => ({
           id: generateId(),
           role: 'assistant' as const,
           parts: [
             {
               type: 'text' as const,
-              text: `[From ${msg.senderName}]: ${msg.message}`,
+              // 规范化换行，避免仅显示最后一行的问题（处理 \r 或 \r\n）
+              text: (() => {
+                const normalized = (msg.message ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                return `[From ${msg.senderName}]: ${normalized}`;
+              })(),
             },
           ],
           createdAt: new Date(msg.timestamp),
         }));
-        
-        setMessages([...messages, pollResultMessage, ...individualMessages]);
+        const updatedMessages = [...messages, pollResultMessage, ...individualMessages];
+        setMessages(updatedMessages);
+        updateAgentMessages(agent.id, updatedMessages);
       } else {
         // Add the messages and trigger automatic continuation
         setMessages(newMessages);
