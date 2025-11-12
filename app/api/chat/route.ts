@@ -152,6 +152,7 @@ CRITICAL: To communicate with other agents, you MUST use the "send_message_to_ag
     const result = streamText({
       model,
       system: enhancedSystemPrompt,
+      temperature: 1,
       messages: convertToModelMessages(messages),
       tools,
       stopWhen: stepCountIs(1000),

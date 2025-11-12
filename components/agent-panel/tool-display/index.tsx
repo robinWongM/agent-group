@@ -7,6 +7,7 @@ import { ListAgentsDisplay } from './list-agents';
 import { SendMessageToAgentDisplay } from './send-message-to-agent';
 import { SendMessageToAllAgentsDisplay } from './send-message-to-all-agents';
 import { PollMessagesDisplay } from './poll-messages';
+import { ApproveMessageDisplay } from './approve-message';
 
 export function ToolDisplay(props: ToolMessagePart) {
   switch (props.type) {
@@ -27,6 +28,9 @@ export function ToolDisplay(props: ToolMessagePart) {
     
     case 'tool-poll_messages_from_agent':
       return <PollMessagesDisplay {...props} />;
+    
+    case 'tool-approve_message':
+      return <ApproveMessageDisplay {...props} />;
   }
 }
 

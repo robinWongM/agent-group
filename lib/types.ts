@@ -37,6 +37,7 @@ export interface Agent {
   systemPrompt: string;
   messages: UIMessage[];
   isMainAgent: boolean;
+  isUserAgent?: boolean; // 新增：标识是否为用户Agent
   providerId?: string | null;
   modelId?: string | null;
   subAgentModelStrategy?: SubAgentModelStrategy;
@@ -82,6 +83,12 @@ export interface PollMessagesInput {
   timeoutSeconds?: number;
 }
 
+export interface ApproveMessageInput {
+  messageId: string;
+  action: 'approve' | 'reject';
+  reason?: string; // Only used for rejection
+}
+
 // ============================================================================
 // Tool Output Types
 // ============================================================================
@@ -123,6 +130,12 @@ export interface PollMessagesOutput {
   messages: ReceivedMessage[];
   timedOut: boolean;
   message?: string;
+}
+
+export interface ApproveMessageOutput {
+  success: boolean;
+  message: string;
+  messageId: string;
 }
 
 // ============================================================================
@@ -177,13 +190,22 @@ export interface PollMessagesToolPart {
   output?: PollMessagesOutput;
 }
 
+export interface ApproveMessageToolPart {
+  type: 'tool-approve_message';
+  toolCallId: string;
+  state?: ToolUIPart['state'];
+  input?: ApproveMessageInput;
+  output?: ApproveMessageOutput;
+}
+
 export type ToolMessagePart =
   | CreateSubAgentToolPart
   | DeleteSubAgentToolPart
   | ListAgentsToolPart
   | SendMessageToAgentToolPart
   | SendMessageToAllAgentsToolPart
-  | PollMessagesToolPart;
+  | PollMessagesToolPart
+  | ApproveMessageToolPart;
 
 // ============================================================================
 // Extended Message Types
@@ -223,3 +245,32 @@ export interface ToolResultError {
 export type ToolResult = ToolResultSuccess | ToolResultError;
 
 export type AddToolResult = (result: ToolResult) => void;
+
+// ============================================================================
+// Communication Tracking Types
+// ============================================================================
+
+export interface PendingCommunicationRecipient {
+  id: string;
+  name: string;
+}
+
+export interface PendingCommunicationMessage {
+  id: string;
+  recipients: PendingCommunicationRecipient[];
+  timestamp: number;
+}
+
+export interface AgentCommunication {
+  id: string;
+  senderId: string;
+  senderName: string;
+  recipientIds: string[];
+  recipientNames: string[];
+  message: string;
+  timestamp: number;
+  toolType: 'send_message_to_agent' | 'send_message_to_all_agents';
+  status: 'sent' | 'pending_approval' | 'approved' | 'rejected';
+  isMainAgentInvolved: boolean;
+  pendingMessages?: PendingCommunicationMessage[];
+}
